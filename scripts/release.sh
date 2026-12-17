@@ -23,7 +23,8 @@ fail() { echo "release: $*" >&2; exit 1; }
 [[ "$(git remote get-url origin)" =~ ^(git@github\.com:|https://github\.com/)$REPO(\.git)?$ ]] \
   || fail "origin is not $REPO"
 [[ "$(git branch --show-current)" == master ]] || fail "release from master"
-[[ -z "$(git status --porcelain)" ]] || fail "the checkout has uncommitted or untracked files"
+# Uncommitted or untracked files here can't ship: the build is a fresh clone of the commit.
+[[ -z "$(git status --porcelain)" ]] || echo "note: local changes are not part of the release"
 git fetch -q origin master
 SHA=$(git rev-parse HEAD)
 [[ "$SHA" == "$(git rev-parse origin/master)" ]] || fail "master is not pushed"

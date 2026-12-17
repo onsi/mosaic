@@ -63,7 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = Self.image("StatusTemplate")
+        let icon = Self.image("StatusTemplate")
+        icon?.size = NSSize(width: 24, height: 24)  // as in Mosaic 1: the art itself is 17 × 13 pt
+        statusItem.button?.image = icon
         statusItem.button?.toolTip = "Mosaic"
         statusItem.menu = menu
         menu.delegate = self

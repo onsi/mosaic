@@ -36,7 +36,7 @@ echo "==> Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Mosaic"
-for resource in AppIcon.icns StatusTemplate.png StatusTemplate@2x.png StatusTemplate@3x.png \
+for resource in AppIcon.icns StatusTemplate.png StatusTemplate@2x.png \
                 centerTemplate.png maximizeTemplate.png nextDisplayTemplate.png \
                 moveDownTemplate.png moveLeftTemplate.png moveRightTemplate.png moveUpTemplate.png; do
   cp "Packaging/Resources/$resource" "$APP/Contents/Resources/"

@@ -80,6 +80,42 @@ private func expectRects(_ actual: [CGRect], _ expected: [CGRect], sourceLocatio
     }
 }
 
+@Suite struct Nudging {
+    @Test("Three thirds: right, left, then nudge one into the middle")
+    func thirdsNestleIntoTheMiddle() {
+        // A third against the right edge steps left a third at a time, then cycles widths at the edge.
+        expectRects(presses(.moveLeft, from: r(2/3, 0, 1/3, 1), times: 3),
+                    [r(1/3, 0, 1/3, 1), r(0, 0, 1/3, 1), r(0, 0, 2/3, 1)])
+        expectRects(presses(.moveRight, from: r(0, 0, 1/3, 1), times: 3),
+                    [r(1/3, 0, 1/3, 1), r(2/3, 0, 1/3, 1), r(1/3, 0, 2/3, 1)])
+    }
+
+    @Test func twoThirdsStepAThird() {
+        #expect(Layout.target(for: .moveRight, current: r(0, 0, 2/3, 1)).isClose(to: r(1/3, 0, 2/3, 1)))
+        #expect(Layout.target(for: .moveLeft, current: r(1/3, 0, 2/3, 1)).isClose(to: r(0, 0, 2/3, 1)))
+    }
+
+    @Test("Quarters, halves and three-quarters step a quarter")
+    func quarterGridStepsAQuarter() {
+        expectRects(presses(.moveLeft, from: r(3/4, 0, 1/4, 1), times: 4, screenWidth: 2560),
+                    [r(1/2, 0, 1/4, 1), r(1/4, 0, 1/4, 1), r(0, 0, 1/4, 1), r(0, 0, 3/4, 1)])
+        expectRects(presses(.moveRight, from: r(0, 0, 1/2, 1), times: 3),
+                    [r(1/4, 0, 1/2, 1), r(1/2, 0, 1/2, 1), r(2/3, 0, 1/3, 1)])
+        #expect(Layout.target(for: .moveLeft, current: r(1/4, 0, 3/4, 1)).isClose(to: r(0, 0, 3/4, 1)))
+    }
+
+    @Test func nudgingKeepsTheRows() {
+        #expect(Layout.target(for: .moveLeft, current: r(2/3, 1/2, 1/3, 1/2)).isClose(to: r(1/3, 1/2, 1/3, 1/2)))
+    }
+
+    @Test func offGridWindowsSnapToTheEdgeAsBefore() {
+        #expect(Layout.target(for: .moveLeft, current: r(0.3, 0.2, 0.4, 0.5)).isClose(to: r(0, 0, 1/2, 1)))
+        #expect(Layout.target(for: .moveLeft, current: r(0.5, 0, 0.3, 1)).isClose(to: r(0, 0, 1/2, 1)))
+        #expect(Layout.target(for: .moveRight, current: r(0.1, 0, 1/3, 1)).isClose(to: r(1/2, 0, 1/2, 1)))
+        #expect(Layout.target(for: .moveRight, current: r(0, 0, 1, 1)).isClose(to: r(1/2, 0, 1/2, 1)))
+    }
+}
+
 @Suite struct MaximizeAndCenter {
     @Test func maximizeFillsTheScreen() {
         #expect(Layout.target(for: .maximize, current: r(0.1, 0.1, 0.3, 0.3)) == r(0, 0, 1, 1))
@@ -94,6 +130,18 @@ private func expectRects(_ actual: [CGRect], _ expected: [CGRect], sourceLocatio
     @Test func centerCyclesThreeSizes() {
         expectRects(presses(.center, from: r(0, 0, 1/2, 1), times: 4),
                     [r(0.1, 0.1, 0.8, 0.8), r(0.2, 0.2, 0.6, 0.6), r(1/3, 1/3, 1/3, 1/3), r(0.1, 0.1, 0.8, 0.8)])
+    }
+
+    @Test func centerOnWideScreensUsesTheQuarterGrid() {
+        // ¾ → ½ → ⅓ → back to ¾, centred both ways.
+        expectRects(presses(.center, from: r(0, 0, 1/2, 1), times: 4, screenWidth: 2560),
+                    [r(1/8, 1/8, 3/4, 3/4), r(1/4, 1/4, 1/2, 1/2), r(1/3, 1/3, 1/3, 1/3), r(1/8, 1/8, 3/4, 3/4)])
+    }
+
+    @Test func centerSwitchesSetsAtTheThreshold() {
+        let start = r(0, 0, 1/2, 1)
+        #expect(Layout.target(for: .center, current: start, screenWidth: 2559).isClose(to: r(0.1, 0.1, 0.8, 0.8)))
+        #expect(Layout.target(for: .center, current: start, screenWidth: 2560).isClose(to: r(1/8, 1/8, 3/4, 3/4)))
     }
 
     @Test func switchDisplayKeepsTheRect() {

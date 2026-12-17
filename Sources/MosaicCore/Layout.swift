@@ -68,6 +68,12 @@ public enum Layout {
         screenWidth >= quarterWidthThreshold ? wideWidthCycle : widthCycle
     }
 
+    /// The sizes ⌃⌥⌘C steps through, as a fraction of the screen in both directions: on a wide
+    /// screen they sit on the quarter grid (¾ and ½) before the shared ⅓.
+    public static func centerCycle(screenWidth: CGFloat) -> [CGFloat] {
+        screenWidth >= quarterWidthThreshold ? [threeQuarters, half, third] : [0.8, 0.6, third]
+    }
+
     static let half: CGFloat = 1.0 / 2, third: CGFloat = 1.0 / 3, twoThirds: CGFloat = 2.0 / 3
     static let quarter: CGFloat = 1.0 / 4, threeQuarters: CGFloat = 3.0 / 4
     static let widthCycle: [CGFloat] = [half, third, twoThirds]
@@ -83,9 +89,11 @@ public enum Layout {
     ) -> CGRect {
         switch action {
         case .moveLeft:
+            if let nudged = nudge(current, by: -1) { return nudged }
             let steps = widthCycle(screenWidth: screenWidth).map { CGRect(x: 0, y: 0, width: $0, height: 1) }
             return cycle(steps, current: current)
         case .moveRight:
+            if let nudged = nudge(current, by: 1) { return nudged }
             let steps = widthCycle(screenWidth: screenWidth).map { CGRect(x: 1 - $0, y: 0, width: $0, height: 1) }
             return cycle(steps, current: current)
         case .moveUp:
@@ -97,15 +105,38 @@ public enum Layout {
             if full.isClose(to: current), let previous { return previous }
             return full
         case .center:
-            let steps = [
-                CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8),
-                CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6),
-                CGRect(x: 1.0 / 3, y: 1.0 / 3, width: 1.0 / 3, height: 1.0 / 3),
-            ]
+            let steps = centerCycle(screenWidth: screenWidth).map { size in
+                CGRect(x: (1 - size) / 2, y: (1 - size) / 2, width: size, height: size)
+            }
             return cycle(steps, current: current)
         case .switchDisplay, .tidy:
             return current
         }
+    }
+
+    /// Left and Right on a window that sits on a column grid and isn't yet against that side's
+    /// edge: it steps one column that way, keeping its width and its rows, so three thirds (or
+    /// four quarters) can be set side by side. Off the grid, or against the edge, it is nil and
+    /// the key snaps to the edge and cycles widths as usual.
+    static func nudge(_ current: CGRect, by direction: CGFloat) -> CGRect? {
+        guard let (column, width) = gridColumns(current) else { return nil }
+        let x = (current.minX / column).rounded() * column
+        let atEdge = direction < 0 ? x.isClose(to: 0) : (x + width).isClose(to: 1)
+        guard !atEdge else { return nil }
+        let nudged = min(max(x + direction * column, 0), 1 - width)
+        return CGRect(x: nudged, y: current.minY, width: width, height: current.height)
+    }
+
+    /// The column a window steps by, and its exact width: ⅓ for a window ⅓ or ⅔ wide, ¼ for one
+    /// ¼, ½ or ¾ wide. Nil when its width, or its left edge, isn't on that grid.
+    static func gridColumns(_ rect: CGRect) -> (column: CGFloat, width: CGFloat)? {
+        let grids: [(column: CGFloat, widths: [CGFloat])] = [(third, [third, twoThirds]), (quarter, [quarter, half, threeQuarters])]
+        for grid in grids {
+            guard let width = grid.widths.first(where: { $0.isClose(to: rect.width) }) else { continue }
+            let x = (rect.minX / grid.column).rounded() * grid.column
+            return rect.minX.isClose(to: x) ? (grid.column, width) : nil
+        }
+        return nil
     }
 
     /// Up keeps the window's columns. At the top it cycles the height; a third-height window

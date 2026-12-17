@@ -8,16 +8,18 @@ Every shortcut is ⌃⌥⌘ plus a key. Pressing one again steps through its siz
 
 | Keys | Action | Repeated presses |
 |---|---|---|
-| ⌃⌥⌘← | Move Left | ½ → ⅓ → ⅔ of the width, against the left edge |
+| ⌃⌥⌘← | Move Left | ½ → ⅓ → ⅔ of the width, against the left edge; a window on the grid but away from that edge steps one column left instead (see below) |
 | ⌃⌥⌘→ | Move Right | the same, against the right edge |
 | ⌃⌥⌘↑ | Move Up | at the top: ½ → ⅓ → full → ⅔ of the height; a third-height window climbs a third at a time |
 | ⌃⌥⌘↓ | Move Down | the same, from the bottom |
 | ⌃⌥⌘M | Maximize | fills the screen; again restores the window |
-| ⌃⌥⌘C | Center | 80% → 60% → 33%, centred |
+| ⌃⌥⌘C | Center | 80% → 60% → ⅓ of the screen both ways, centred |
 | ⌃⌥⌘Space | Switch Display | the same spot on the next display |
 | ⌃⌥⌘T | Tidy Into Grid | tiles the visible windows on the front window's screen into a grid, each taking the cell nearest where it was (up to 14 windows); again, before anything moves, undoes it |
 
-On a display whose usable width is 2560 points or more (a 27″ 5K or larger, or an ultrawide), ⌃⌥⌘← and ⌃⌥⌘→ step through quarters too: ½ → ⅓ → ¼ → ¾ → ⅔.
+On a display whose usable width is 2560 points or more (a 27″ 5K or larger, or an ultrawide), ⌃⌥⌘← and ⌃⌥⌘→ step through quarters too: ½ → ⅓ → ¼ → ¾ → ⅔. ⌃⌥⌘C sits on the same grid there: ¾ → ½ → ⅓.
+
+⌃⌥⌘← and ⌃⌥⌘→ also nestle windows side by side. A window on a column grid that isn't yet against that side's edge steps one column toward it, keeping its size: by a third for a window ⅓ or ⅔ wide, by a quarter for one ¼, ½ or ¾ wide. So three thirds go left, right, and then one press into the middle. Against the edge, or off the grid, the key snaps to the edge and cycles widths as above.
 
 ## Permission
 
