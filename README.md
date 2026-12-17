@@ -46,7 +46,7 @@ scripts/build-app.sh       # tests, builds dist/Mosaic.app (universal), signs it
 NOTARY_PROFILE=mosaic scripts/release.sh
 ```
 
-Run it from a clean, pushed `master` after bumping `VERSION`. It builds and notarizes from a fresh clone of that commit, tags it `vVERSION`, publishes the zip as a GitHub release, and pushes the cask (`Packaging/homebrew/mosaic.rb`, filled in) to [onsi/homebrew-tap](https://github.com/onsi/homebrew-tap), from which `brew install --cask onsi/tap/mosaic` installs it.
+Bump the version first with `scripts/bump-version.sh patch|minor|major` (or an exact `N.N.N`), which commits `VERSION`; push `master`, then run the release. The board's manual **release** routine does all of this, picking the version from the commits since the last release. It builds and notarizes from a fresh clone of that commit, tags it `vVERSION`, publishes the zip as a GitHub release, and pushes the cask (`Packaging/homebrew/mosaic.rb`, filled in) to [onsi/homebrew-tap](https://github.com/onsi/homebrew-tap), from which `brew install --cask onsi/tap/mosaic` installs it.
 
 Mosaic turns on *Launch at Login* the first time it runs; its menu turns it off again.
 
