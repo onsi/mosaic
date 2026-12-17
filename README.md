@@ -2,6 +2,16 @@
 
 Mosaic is a tiny menu bar app that moves and resizes windows with the keyboard. It's based on [Rectangle](https://github.com/rxhanson/Rectangle), which is based on [Spectacle](https://github.com/eczarny/spectacle).
 
+## Install
+
+```sh
+brew tap onsi/tap
+brew trust onsi/tap      # Homebrew loads casks from a third-party tap only once you trust it
+brew install --cask onsi/tap/mosaic
+```
+
+The full name matters: Homebrew's own `mosaic` cask is a different app. Mosaic needs macOS 14 or later, and is signed and notarized. Or download `Mosaic-<version>.zip` from the [releases](https://github.com/onsi/mosaic/releases) and drag Mosaic to Applications.
+
 ## Shortcuts
 
 Every shortcut is ⌃⌥⌘ plus a key. Pressing one again steps through its sizes.
@@ -46,7 +56,7 @@ scripts/build-app.sh       # tests, builds dist/Mosaic.app (universal), signs it
 NOTARY_PROFILE=mosaic scripts/release.sh
 ```
 
-Bump the version first with `scripts/bump-version.sh patch|minor|major` (or an exact `N.N.N`), which commits `VERSION`; push `master`, then run the release. The board's manual **release** routine does all of this, picking the version from the commits since the last release. It builds and notarizes from a fresh clone of that commit, tags it `vVERSION`, publishes the zip as a GitHub release, and pushes the cask (`Packaging/homebrew/mosaic.rb`, filled in) to [onsi/homebrew-tap](https://github.com/onsi/homebrew-tap), from which `brew install --cask onsi/tap/mosaic` installs it.
+Bump the version first with `scripts/bump-version.sh patch|minor|major` (or an exact `N.N.N`), which commits `VERSION`; push `master`, then run the release. The board's manual **release** routine does all of this, picking the version from the commits since the last release. It builds and notarizes from a fresh clone of that commit, tags it `vVERSION`, publishes the zip as a GitHub release, and pushes the cask (`Packaging/homebrew/mosaic.rb`, filled in) to [onsi/homebrew-tap](https://github.com/onsi/homebrew-tap), from which the commands under *Install* install it.
 
 Mosaic turns on *Launch at Login* the first time it runs; its menu turns it off again.
 

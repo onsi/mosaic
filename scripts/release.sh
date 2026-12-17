@@ -82,4 +82,4 @@ git -C "$TAPDIR" add Casks/mosaic.rb
 git -C "$TAPDIR" commit -q -m "mosaic $VERSION"
 git -C "$TAPDIR" push -q origin "HEAD:refs/heads/$BRANCH"
 
-echo "==> Done: brew install --cask onsi/tap/mosaic"
+echo "==> Done: brew tap onsi/tap && brew trust onsi/tap && brew install --cask onsi/tap/mosaic"
