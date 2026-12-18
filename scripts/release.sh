@@ -30,7 +30,10 @@ SHA=$(git rev-parse HEAD)
 [[ "$SHA" == "$(git rev-parse origin/master)" ]] || fail "master is not pushed"
 git ls-remote --exit-code --tags "$REPO_URL" "refs/tags/$TAG" >/dev/null && fail "$TAG already exists: bump VERSION"
 gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 && fail "$TAG is already released: bump VERSION"
-security find-identity -v -p codesigning | grep -q "Developer ID Application: .*($TEAM_ID)" \
+# Each check reads the whole output first: under pipefail, `cmd | grep -q` fails whenever grep
+# stops reading early and cmd dies of SIGPIPE, even though grep found the match.
+IDENTITIES=$(security find-identity -v -p codesigning)
+grep -q "Developer ID Application: .*($TEAM_ID)" <<< "$IDENTITIES" \
   || fail "no Developer ID Application identity for team $TEAM_ID in the keychain"
 
 WORK=$(mktemp -d)
@@ -41,7 +44,8 @@ git clone -q --no-local --no-checkout . "$WORK/src"
 git -C "$WORK/src" checkout -q --detach "$SHA"
 # build-app.sh signs only with team TEAM_ID's Developer ID and verifies the signature against it.
 NOTARY_PROFILE="$NOTARY_PROFILE" "$WORK/src/scripts/build-app.sh"
-codesign -dv "$WORK/src/dist/Mosaic.app" 2>&1 | grep -q "^TeamIdentifier=$TEAM_ID$" || fail "not signed by team $TEAM_ID"
+SIGNATURE=$(codesign -dv "$WORK/src/dist/Mosaic.app" 2>&1)
+grep -q "^TeamIdentifier=$TEAM_ID$" <<< "$SIGNATURE" || fail "not signed by team $TEAM_ID"
 ZIP="$WORK/src/dist/Mosaic-$VERSION.zip"
 SHA256=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 

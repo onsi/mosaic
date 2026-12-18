@@ -46,13 +46,12 @@ final class WindowManager {
         switch AXWindow.focused() {
         case .success(let w): window = w
         case .failure(.notAllowed(let bundleID)):
-            if let bundleID { Permission.explain(refusedApps: [bundleID]) } else { NSSound.beep() }
+            if let bundleID { Permission.explain(refusedApps: [bundleID]) }
             return
         case .failure(.noWindow):
-            NSSound.beep()
             return
         }
-        guard let frame = window.movableFrame else { return NSSound.beep() }
+        guard let frame = window.movableFrame else { return }
 
         let screens = Self.screens()
         guard let index = ScreenGeometry.indexOfScreen(holding: frame, in: screens) else { return }
@@ -71,7 +70,8 @@ final class WindowManager {
     // MARK: Tidy
 
     /// ⌃⌥⌘T cycles the focused window's screen through tidy, fill, and back to where the windows
-    /// were (skipping fill when the tidy already covers the screen). Each press steps the cycle on as long as no window has moved since: an untouched
+    /// were (skipping fill when the tidy already covers the screen, and tidy when nothing overlaps).
+    /// Each press steps the cycle on as long as no window has moved since: an untouched
     /// tidy becomes a fill, an untouched fill is undone. A window moved in between starts the
     /// cycle afresh at tidy.
     private func arrangeScreen() {
@@ -82,10 +82,9 @@ final class WindowManager {
             Permission.explain(refusedApps: [bundleID])
             return
         case .failure:
-            NSSound.beep()
             return
         }
-        guard let frontFrame = frontmost.frame else { return NSSound.beep() }
+        guard let frontFrame = frontmost.frame else { return }
         let screens = Self.screens()
         guard let index = ScreenGeometry.indexOfScreen(holding: frontFrame, in: screens) else { return }
         let screen = screens[index]
@@ -111,19 +110,22 @@ final class WindowManager {
         }
 
         let (found, notAllowed) = Self.visibleWindows(on: screen, screens: screens)
-        guard !found.isEmpty else {
-            if notAllowed.isEmpty { NSSound.beep() }
-            return Permission.explain(refusedApps: notAllowed)
-        }
+        guard !found.isEmpty else { return Permission.explain(refusedApps: notAllowed) }
 
         // One snapshot of the frames, already checked as sane, is what the layout and the undo use.
         let windows = found.map(\.window), frames = found.map(\.frame)
         let seed = UInt64.random(in: .min ... .max)
         let targets = Tidy.arrange(frames, in: screenArea, options: Self.tidyOptions(seed: seed))
-        // Nothing overlaps, so the tidy moves nothing: say so. It's still recorded, so the next
-        // press fills.
-        if zip(targets, frames).allSatisfy({ $0.isClose(to: $1, tolerance: 1) }) { NSSound.beep() }
-        place(.tidy, windows: windows, from: frames, targets: targets, seed: seed, on: screenArea)
+        if zip(targets, frames).allSatisfy({ $0.isClose(to: $1, tolerance: 1) }) {
+            // Nothing overlaps, so a tidy would move nothing: fill straight away instead (the next
+            // press undoes), unless the windows already fill the screen too.
+            let filled = Fill.arrange(frames, in: screenArea, options: Self.fillOptions(seed: seed))
+            if !zip(filled, frames).allSatisfy({ $0.isClose(to: $1, tolerance: Self.untouchedTolerance) }) {
+                place(.fill, windows: windows, from: frames, targets: filled, seed: seed, on: screenArea)
+            }
+        } else {
+            place(.tidy, windows: windows, from: frames, targets: targets, seed: seed, on: screenArea)
+        }
         Permission.explain(refusedApps: notAllowed)
     }
 

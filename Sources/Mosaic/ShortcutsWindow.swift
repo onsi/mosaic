@@ -108,11 +108,11 @@ struct ShortcutsView: View {
         }
         guard let combo = KeyCombo(event: event) else {
             message = "Include ⌃, ⌥ or ⌘ in the shortcut."
-            return NSSound.beep()
+            return
         }
         if let other = shortcuts.owner(of: combo, other: action) {
             message = "\(combo.displayString) is already \(other.displayName)'s shortcut."
-            return NSSound.beep()
+            return
         }
         shortcuts.set(combo, for: action)
         message = nil
