@@ -1,4 +1,12 @@
-# Mosaic
+<p align="center">
+  <a href="https://onsi.github.io/mosaic/"><img src="docs/icon.png" width="128" alt="Mosaic"></a>
+</p>
+
+<h1 align="center">Mosaic</h1>
+
+<p align="center"><strong>Make window tiling fun again.</strong></p>
+
+<p align="center"><a href="https://onsi.github.io/mosaic/"><strong>🌐 onsi.github.io/mosaic</strong></a></p>
 
 Mosaic is a tiny menu bar app that moves and resizes windows with the keyboard.
 
