@@ -100,8 +100,12 @@ public enum Fill {
         return uncovered
     }
 
+    /// The smallest window fill makes: narrower or shorter is useless, and apps refuse it anyway.
+    static let minWidth: CGFloat = 100, minHeight: CGFloat = 80
+
     /// Removes overlap by pulling in one edge of one window of each overlapping pair: whichever
-    /// loses the least area.
+    /// loses the least area. A trim that would leave a window under `minWidth` × `minHeight` (or
+    /// smaller than it already was) is never made: a sliver of overlap beats a crushed window.
     static func trimOverlap(_ windows: [CGRect], locked: Set<Int> = []) -> [CGRect] {
         var rects = windows
         for _ in 0..<4 {
@@ -117,6 +121,9 @@ public enum Fill {
                         if other.maxX < r.maxX, other.maxX > r.minX { choices.append((k, CGRect(x: other.maxX, y: r.minY, width: r.maxX - other.maxX, height: r.height))) }
                         if other.minY > r.minY, other.minY < r.maxY { choices.append((k, CGRect(x: r.minX, y: r.minY, width: r.width, height: other.minY - r.minY))) }
                         if other.maxY < r.maxY, other.maxY > r.minY { choices.append((k, CGRect(x: r.minX, y: other.maxY, width: r.width, height: r.maxY - other.maxY))) }
+                    }
+                    choices.removeAll { c in
+                        c.1.width < min(minWidth, rects[c.0].width) || c.1.height < min(minHeight, rects[c.0].height)
                     }
                     let lost = { (c: (Int, CGRect)) in Tidy.area(rects[c.0]) - Tidy.area(c.1) }
                     if let best = choices.min(by: { lost($0) < lost($1) }) {
@@ -196,7 +203,7 @@ struct FillAnnealer {
                 continue
             }
             let candidate = Tidy.fit(propose(for: i, progress: progress), in: screen)
-            guard candidate.width >= 100, candidate.height >= 80 else { continue }
+            guard candidate.width >= Fill.minWidth, candidate.height >= Fill.minHeight else { continue }
             let delta = costOf(candidate, at: i, among: current) - costOf(current[i], at: i, among: current)
             if delta <= 0 || rng.unit() < exp(-delta / temperature) {
                 current[i] = candidate
@@ -226,7 +233,7 @@ struct FillAnnealer {
                 var minX = o.minX, maxX = o.maxX
                 if near(minX) { minX += shift }
                 if near(maxX) { maxX += shift }
-                guard maxX - minX >= 100, minX >= screen.minX - eps, maxX <= screen.maxX + eps else { return nil }
+                guard maxX - minX >= Fill.minWidth, minX >= screen.minX - eps, maxX <= screen.maxX + eps else { return nil }
                 rects[k] = CGRect(x: minX, y: o.minY, width: maxX - minX, height: o.height)
             } else {
                 guard near(o.minY) || near(o.maxY) else { continue }
@@ -234,7 +241,7 @@ struct FillAnnealer {
                 var minY = o.minY, maxY = o.maxY
                 if near(minY) { minY += shift }
                 if near(maxY) { maxY += shift }
-                guard maxY - minY >= 80, minY >= screen.minY - eps, maxY <= screen.maxY + eps else { return nil }
+                guard maxY - minY >= Fill.minHeight, minY >= screen.minY - eps, maxY <= screen.maxY + eps else { return nil }
                 rects[k] = CGRect(x: o.minX, y: minY, width: o.width, height: maxY - minY)
             }
             moved = true

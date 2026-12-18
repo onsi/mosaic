@@ -96,6 +96,25 @@ private func centreShift(_ a: CGRect, _ b: CGRect) -> CGFloat {
         #expect(Fill.uncoveredArea([CGRect(x: 0, y: 0, width: 60, height: 60), CGRect(x: 40, y: 40, width: 60, height: 60)], in: s) == CGFloat(3_200))
     }
 
+    /// Many big windows on a small screen can't all fit: fill may leave some overlap, but it
+    /// never crushes a window below the minimum size (found by an audit: 2pt-wide windows).
+    @Test func crowdedFillsNeverCrushAWindow() {
+        let s = CGRect(x: 0, y: 0, width: 1512, height: 920)
+        for seed in UInt64(1)...20 {
+            var rng = SplitMix64(seed: seed)
+            func uniform(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * CGFloat(rng.unit()) }
+            let windows = (0..<14).map { _ in
+                CGRect(x: uniform(0, 900), y: uniform(0, 500), width: uniform(300, 900), height: uniform(200, 700))
+            }
+            var options = Fill.Options()
+            options.tidy.seed = seed
+            let filled = Fill.arrange(windows, in: s, options: options)
+            let smallest = filled.map { min($0.width, $0.height) }.min()!
+            #expect(filled.allSatisfy { $0.width >= Fill.minWidth - 0.5 && $0.height >= Fill.minHeight - 0.5 },
+                    "seed \(seed): smallest side \(smallest)")
+        }
+    }
+
     @Test func coversIsTrueOnlyWhenNothingIsLeftToFill() {
         let s = CGRect(x: 0, y: 0, width: 1000, height: 600)
         let halves = [CGRect(x: 0, y: 0, width: 500, height: 600), CGRect(x: 500, y: 0, width: 500, height: 600)]

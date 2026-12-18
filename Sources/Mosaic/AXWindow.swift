@@ -1,7 +1,8 @@
 import AppKit
 import ApplicationServices
 
-/// Another app's window, reached through the Accessibility API.
+/// Another app's window, reached through the Accessibility API. Used only from the main thread.
+@MainActor
 struct AXWindow {
     let element: AXUIElement
     let pid: pid_t
@@ -18,12 +19,31 @@ struct AXWindow {
     /// seconds, long enough for one hung app to freeze Mosaic's menu and shortcuts.
     static let messagingTimeout: Float = 1
 
-    /// The focused window of the frontmost app.
+    /// Apps that didn't answer in time during the current operation. One press can make dozens
+    /// of calls to an app; without this, a hung app would cost the timeout on every one of them
+    /// (a minute or more, all on the main thread). Once an app fails to answer, every further
+    /// call to it in the same operation fails at once. `beginOperation` clears the list.
+    private static var unresponsive: Set<pid_t> = []
+
+    /// Starts an operation (a press, or a delayed follow-up to one): every app gets a fresh chance.
+    static func beginOperation() { unresponsive = [] }
+
+    /// Runs one Accessibility call to `pid`, unless that app already failed to answer in this
+    /// operation, and notes it if this call times out.
+    private static func call(_ pid: pid_t, _ body: () -> AXError) -> AXError {
+        guard !unresponsive.contains(pid) else { return .cannotComplete }
+        let error = body()
+        if error == .cannotComplete { unresponsive.insert(pid) }
+        return error
+    }
+
+    /// The focused window of the frontmost app. Mosaic's own windows don't count: asking itself
+    /// over Accessibility from its own main thread would only wait out the timeout.
     static func focused() -> Result<AXWindow, Failure> {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return .failure(.noWindow) }
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return .failure(.noWindow) }
         let axApp = application(app.processIdentifier)
         var value: CFTypeRef?
-        let error = AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &value)
+        let error = call(app.processIdentifier) { AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &value) }
         if error == .apiDisabled { return .failure(.notAllowed(bundleID: app.bundleIdentifier)) }
         guard error == .success, let window = element(value, ownedBy: app.processIdentifier) else {
             return .failure(.noWindow)
@@ -36,7 +56,7 @@ struct AXWindow {
     static func windows(of app: NSRunningApplication) -> Result<[AXWindow], Failure> {
         let axApp = application(app.processIdentifier)
         var value: CFTypeRef?
-        let error = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
+        let error = call(app.processIdentifier) { AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) }
         if error == .apiDisabled { return .failure(.notAllowed(bundleID: app.bundleIdentifier)) }
         guard error == .success, let value, CFGetTypeID(value) == CFArrayGetTypeID() else {
             return .failure(.noWindow)
@@ -88,7 +108,7 @@ struct AXWindow {
 
     private func isSettable(_ attribute: String) -> Bool {
         var settable: DarwinBoolean = false
-        return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success
+        return Self.call(pid) { AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) } == .success
             && settable.boolValue
     }
 
@@ -121,7 +141,7 @@ struct AXWindow {
 
     private func axValue(_ attribute: String, _ type: AXValueType, _ out: UnsafeMutableRawPointer) -> Bool {
         var raw: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success,
+        guard Self.call(pid, { AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) }) == .success,
               let raw, CFGetTypeID(raw) == AXValueGetTypeID() else { return false }
         let value = raw as! AXValue
         return AXValueGetType(value) == type && AXValueGetValue(value, type, out)
@@ -139,18 +159,18 @@ struct AXWindow {
 
     private func set(_ attribute: String, _ value: AXValue?) {
         guard let value else { return }
-        AXUIElementSetAttributeValue(element, attribute as CFString, value)
+        _ = Self.call(pid) { AXUIElementSetAttributeValue(element, attribute as CFString, value) }
     }
 
     private func string(_ attribute: String) -> String? {
         var raw: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success else { return nil }
+        guard Self.call(pid, { AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) }) == .success else { return nil }
         return raw as? String
     }
 
     private func bool(_ attribute: String) -> Bool? {
         var raw: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success else { return nil }
+        guard Self.call(pid, { AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) }) == .success else { return nil }
         return (raw as? NSNumber)?.boolValue
     }
 }

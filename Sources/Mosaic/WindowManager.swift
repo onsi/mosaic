@@ -11,6 +11,8 @@ final class WindowManager {
     private var lastTidies: [TidyRecord] = []
 
     private struct TidyRecord {
+        /// Which step this is, so the delayed follow-ups to one press never act on a later one.
+        let id = UUID()
         /// The usable area of the screen it tidied.
         let screen: CGRect
         let step: Step
@@ -36,6 +38,7 @@ final class WindowManager {
     private static let untouchedTolerance: CGFloat = 4
 
     func perform(_ action: WindowAction) {
+        AXWindow.beginOperation()
         if action == .tidy { return arrangeScreen() }
         lastTidies = []
 
@@ -49,7 +52,7 @@ final class WindowManager {
             NSSound.beep()
             return
         }
-        guard let frame = window.movableFrame else { return }
+        guard let frame = window.movableFrame else { return NSSound.beep() }
 
         let screens = Self.screens()
         guard let index = ScreenGeometry.indexOfScreen(holding: frame, in: screens) else { return }
@@ -82,7 +85,7 @@ final class WindowManager {
             NSSound.beep()
             return
         }
-        guard let frontFrame = frontmost.frame else { return }
+        guard let frontFrame = frontmost.frame else { return NSSound.beep() }
         let screens = Self.screens()
         guard let index = ScreenGeometry.indexOfScreen(holding: frontFrame, in: screens) else { return }
         let screen = screens[index]
@@ -108,14 +111,19 @@ final class WindowManager {
         }
 
         let (found, notAllowed) = Self.visibleWindows(on: screen, screens: screens)
-        guard !found.isEmpty else { return Permission.explain(refusedApps: notAllowed) }
+        guard !found.isEmpty else {
+            if notAllowed.isEmpty { NSSound.beep() }
+            return Permission.explain(refusedApps: notAllowed)
+        }
 
         // One snapshot of the frames, already checked as sane, is what the layout and the undo use.
         let windows = found.map(\.window), frames = found.map(\.frame)
         let seed = UInt64.random(in: .min ... .max)
-        place(.tidy, windows: windows, from: frames,
-              targets: Tidy.arrange(frames, in: screenArea, options: Self.tidyOptions(seed: seed)),
-              seed: seed, on: screenArea)
+        let targets = Tidy.arrange(frames, in: screenArea, options: Self.tidyOptions(seed: seed))
+        // Nothing overlaps, so the tidy moves nothing: say so. It's still recorded, so the next
+        // press fills.
+        if zip(targets, frames).allSatisfy({ $0.isClose(to: $1, tolerance: 1) }) { NSSound.beep() }
+        place(.tidy, windows: windows, from: frames, targets: targets, seed: seed, on: screenArea)
         Permission.explain(refusedApps: notAllowed)
     }
 
@@ -126,20 +134,27 @@ final class WindowManager {
             windows[i].setFrame(targets[i], within: screenArea)
             return TidiedWindow(window: windows[i], from: from[i], settled: [targets[i]] + [windows[i].frame].compactMap { $0 })
         }
+        let record = TidyRecord(screen: screenArea, step: step, seed: seed, windows: tidied)
         lastTidies.removeAll { $0.screen == screenArea }
-        lastTidies.append(TidyRecord(screen: screenArea, step: step, seed: seed, windows: tidied))
-        // Some apps finish resizing a moment later: note where they settle too.
-        let elements = tidied.map(\.window.element)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self,
-                  let r = self.lastTidies.firstIndex(where: { $0.screen == screenArea && $0.step == step }),
-                  self.lastTidies[r].windows.map(\.window.element) == elements else { return }
-            for i in self.lastTidies[r].windows.indices {
-                if let frame = self.lastTidies[r].windows[i].window.frame { self.lastTidies[r].windows[i].settled.append(frame) }
-            }
-        }
+        lastTidies.append(record)
+        // A moment later, windows that refused their size get the others re-planned around them.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.replanAroundStubbornWindows(step, screen: screenArea, windows: windows, targets: targets, seed: seed)
+            self?.replanAroundStubbornWindows(record.id, windows: windows, targets: targets)
+        }
+        // Some apps finish resizing a moment later: note where they settle, after the re-plan
+        // and again once that has settled too.
+        for delay in [0.5, 1.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.noteSettledFrames(record.id) }
+        }
+    }
+
+    /// Adds where each window of step `id` is now to the frames it counts as untouched at, if
+    /// that step is still the screen's latest.
+    private func noteSettledFrames(_ id: UUID) {
+        guard let r = lastTidies.firstIndex(where: { $0.id == id }) else { return }  // superseded
+        AXWindow.beginOperation()
+        for i in lastTidies[r].windows.indices {
+            if let frame = lastTidies[r].windows[i].window.frame { lastTidies[r].windows[i].settled.append(frame) }
         }
     }
 
@@ -148,9 +163,10 @@ final class WindowManager {
     /// size ended up more than `stubbornTolerance` from its target is locked at the frame it
     /// took, and, if that left a substantial gap or overlap, the others are arranged again around
     /// it, once. Rounding by a few points never triggers this, so there's no repaint for nothing.
-    private func replanAroundStubbornWindows(_ step: Step, screen: CGRect, windows: [AXWindow], targets: [CGRect], seed: UInt64) {
-        guard let r = lastTidies.firstIndex(where: { $0.screen == screen && $0.step == step }),
-              lastTidies[r].windows.map(\.window.element) == windows.map(\.element) else { return }  // superseded
+    private func replanAroundStubbornWindows(_ id: UUID, windows: [AXWindow], targets: [CGRect]) {
+        guard let r = lastTidies.firstIndex(where: { $0.id == id }) else { return }  // superseded
+        let step = lastTidies[r].step, screen = lastTidies[r].screen, seed = lastTidies[r].seed
+        AXWindow.beginOperation()
         let actual = windows.indices.map { windows[$0].frame ?? targets[$0] }
         let stubborn = Set(windows.indices.filter {
             abs(actual[$0].width - targets[$0].width) > Self.stubbornTolerance
