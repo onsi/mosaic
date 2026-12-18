@@ -1,6 +1,6 @@
 # Mosaic
 
-Mosaic is a tiny menu bar app that moves and resizes windows with the keyboard. It's based on [Rectangle](https://github.com/rxhanson/Rectangle), which is based on [Spectacle](https://github.com/eczarny/spectacle).
+Mosaic is a tiny menu bar app that moves and resizes windows with the keyboard.
 
 ## Install
 
@@ -14,28 +14,34 @@ The full name matters: Homebrew's own `mosaic` cask is a different app. Mosaic n
 
 ## Shortcuts
 
-Every shortcut is ⌃⌥⌘ plus a key. Pressing one again steps through its sizes.
+Every shortcut is ⌃⌥⌘ plus a key (⌃⌥⌘⇧ for the steps). Pressing one again steps through its sizes.
 
 | Keys | Action | Repeated presses |
 |---|---|---|
-| ⌃⌥⌘← | Move Left | ½ → ⅓ → ⅔ of the width, against the left edge; a window on the grid but away from that edge steps one column left instead (see below) |
+| ⌃⌥⌘← | Move Left | ½ → ⅓ → ⅔ of the width, against the left edge |
 | ⌃⌥⌘→ | Move Right | the same, against the right edge |
-| ⌃⌥⌘↑ | Move Up | at the top: ½ → ⅓ → full → ⅔ of the height; a third-height window climbs a third at a time |
+| ⌃⌥⌘↑ | Move Up | jumps to the top keeping its height; at the top: ½ → ⅓ → full → ⅔ of the height |
 | ⌃⌥⌘↓ | Move Down | the same, from the bottom |
+| ⌃⌥⌘⇧← ⌃⌥⌘⇧→ | Step Left, Step Right | one column along its grid, keeping its size (see below) |
+| ⌃⌥⌘⇧↑ ⌃⌥⌘⇧↓ | Step Up, Step Down | one third of the height, for a window ⅓ or ⅔ tall |
 | ⌃⌥⌘M | Maximize | fills the screen; again restores the window |
 | ⌃⌥⌘C | Center | 80% → 60% → ⅓ of the screen both ways, centred |
 | ⌃⌥⌘Space | Switch Display | the same spot on the next display |
-| ⌃⌥⌘T | Tidy Into Grid | tiles the visible windows on the front window's screen into a grid, each taking the cell nearest where it was (up to 14 windows); again, before anything moves, undoes it |
+| ⌃⌥⌘T | Tidy | on the front window's screen (up to 14 windows), moves windows apart until they don't overlap, as little as possible: shrinking them only if they can't all fit, never below half size, and lining up edges that end up nearly touching. Press again (before anything moves) to grow them until they fill the screen, and a third time to put everything back; if the tidy already covers the screen, the second press puts everything back |
 
 On a display whose usable width is 2560 points or more (a 27″ 5K or larger, or an ultrawide), ⌃⌥⌘← and ⌃⌥⌘→ step through quarters too: ½ → ⅓ → ¼ → ¾ → ⅔. ⌃⌥⌘C sits on the same grid there: ¾ → ½ → ⅓.
 
-⌃⌥⌘← and ⌃⌥⌘→ also nestle windows side by side. A window on a column grid that isn't yet against that side's edge steps one column toward it, keeping its size: by a third for a window ⅓ or ⅔ wide, by a quarter for one ¼, ½ or ¾ wide. So three thirds go left, right, and then one press into the middle. Against the edge, or off the grid, the key snaps to the edge and cycles widths as above.
+To change a shortcut, or turn one off, choose **Customize Shortcuts…** from Mosaic's menu: click a shortcut and press the new keys, or click × to turn it off. **Reset to Defaults** brings them all back.
+
+Adding ⇧ steps a window along its grid instead, to nestle windows side by side. ⌃⌥⌘⇧← and ⌃⌥⌘⇧→ move it one column, keeping its size: by a third for a window ⅓ or ⅔ wide, by a quarter for one ¼, ½ or ¾ wide. So three thirds go left, right, and then ⌃⌥⌘⇧← into the middle. ⌃⌥⌘⇧↑ and ⌃⌥⌘⇧↓ do the same by thirds of the height. Against the edge a step does nothing. A window off the grid (any size or spot you dragged it to) first snaps to the nearest grid width and column, keeping its rows, and the next press steps it; quarter widths are among the choices only on a display 2560 points or more wide, and vertically the choice is ⅓ or ⅔.
+
+On a portrait display the two axes swap: ⌃⌥⌘↑ and ⌃⌥⌘↓ cycle full-width heights the way ←/→ cycle widths (with quarters when the display is 2560 points or more tall), ⌃⌥⌘← and ⌃⌥⌘→ behave as ↑/↓ do on a landscape one, and the steps swap with them.
 
 ## Permission
 
-Mosaic moves other apps' windows through the Accessibility API, so it needs the permission macOS 27 calls **System & App Protection Override** (earlier versions called it **Accessibility**).
+Mosaic moves other apps' windows through the Accessibility API, so it needs control of every app: on macOS 27.3 and later that's **System & App Protection Override**, with **Override System Protections** chosen; earlier versions call it **Accessibility**.
 
-On macOS 27.3 and later that permission can be given app by app, and that narrow form is all Mosaic asks for: allowed for TextEdit alone, it can move TextEdit's windows while every other app refuses it. When you use a shortcut on an app Mosaic may not control yet, Mosaic says so in a dialog whose **Open System Settings** button takes you to Privacy & Security → System & App Protection Override, where you allow that app for Mosaic. (Mosaic shows its own dialog because macOS shows none when a menu-bar app asks.) If you'd rather approve every app at once, choose **Allow Control of All Apps…** from Mosaic's menu. On older macOS the permission is all-or-nothing, and is called **Accessibility**.
+Until it has it, Mosaic shows a red dot on its menu-bar icon and an **Enable Permissions…** item at the top of its menu. That opens a short guide, with screenshots for your version of macOS, whose **Open System Settings** button takes you straight to the right pane.
 
 The shortcuts themselves need no permission: Mosaic registers them with the system's hotkey API, which delivers only those key combinations.
 
@@ -62,6 +68,6 @@ Mosaic turns on *Launch at Login* the first time it runs; its menu turns it off 
 
 ## Layout
 
-- `Sources/MosaicCore` — the geometry of every action and the tidy grid, as pure functions in normalized screen coordinates. Fully unit-tested in `Tests/MosaicCoreTests`.
+- `Sources/MosaicCore` — the geometry of every action, and tidy and fill (`Tidy.swift`, `Fill.swift`: annealing searches), as pure functions. Fully unit-tested in `Tests/MosaicCoreTests`.
 - `Sources/Mosaic` — the app: menu bar item, hotkeys (`HotKeys.swift`), Accessibility (`AXWindow.swift`, `Permission.swift`) and the glue (`WindowManager.swift`).
 - `Packaging` — `Info.plist`, the icons the build script puts in the app bundle, and the Homebrew cask.

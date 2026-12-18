@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// Everything Mosaic does, one case per shortcut, in menu order.
 public enum WindowAction: String, CaseIterable, Sendable {
-    case moveLeft, moveRight, moveUp, moveDown, maximize, center, switchDisplay, tidy
+    case moveLeft, moveRight, moveUp, moveDown, stepLeft, stepRight, stepUp, stepDown, maximize, center, switchDisplay, tidy
 
     public var displayName: String {
         switch self {
@@ -10,16 +10,36 @@ public enum WindowAction: String, CaseIterable, Sendable {
         case .moveRight: "Move Right"
         case .moveUp: "Move Up"
         case .moveDown: "Move Down"
+        case .stepLeft: "Step Left"
+        case .stepRight: "Step Right"
+        case .stepUp: "Step Up"
+        case .stepDown: "Step Down"
         case .maximize: "Maximize"
         case .center: "Center"
         case .switchDisplay: "Switch Display"
-        case .tidy: "Tidy Into Grid"
+        case .tidy: "Tidy"
         }
     }
 
     /// Where a separator goes before this item in the menu.
     public var startsMenuGroup: Bool {
-        self == .moveLeft || self == .maximize || self == .switchDisplay || self == .tidy
+        self == .moveLeft || self == .stepLeft || self == .maximize || self == .switchDisplay || self == .tidy
+    }
+
+    /// The same action with the axes swapped, for a portrait screen: there Up and Down do what
+    /// Left and Right do on a landscape one, and the other way round.
+    var transposed: WindowAction? {
+        switch self {
+        case .moveLeft: .moveUp
+        case .moveUp: .moveLeft
+        case .moveRight: .moveDown
+        case .moveDown: .moveRight
+        case .stepLeft: .stepUp
+        case .stepUp: .stepLeft
+        case .stepRight: .stepDown
+        case .stepDown: .stepRight
+        case .maximize, .center, .switchDisplay, .tidy: nil
+        }
     }
 }
 
@@ -36,6 +56,9 @@ extension CGFloat {
 }
 
 extension CGRect {
+    /// The rect mirrored across the diagonal: x and y swapped, and width and height.
+    var transposed: CGRect { CGRect(x: minY, y: minX, width: height, height: width) }
+
     public func isClose(to other: CGRect, tolerance: CGFloat = layoutTolerance) -> Bool {
         minX.isClose(to: other.minX, tolerance: tolerance) && maxX.isClose(to: other.maxX, tolerance: tolerance)
             && minY.isClose(to: other.minY, tolerance: tolerance) && maxY.isClose(to: other.maxY, tolerance: tolerance)
@@ -81,25 +104,38 @@ public enum Layout {
     static let heightCycle: [CGFloat] = [half, third, 1, twoThirds]
 
     /// Where `action` sends a window now at `current`, on a screen whose usable area is
-    /// `screenWidth` points wide. `previous` is where the window was before Mosaic last moved it,
-    /// which maximize restores. Switch Display keeps the rect and changes the screen instead;
-    /// Tidy arranges many windows at once (see `Tidy`), so for one window it changes nothing.
+    /// `screenWidth` by `screenHeight` points. `previous` is where the window was before Mosaic
+    /// last moved it, which maximize restores. Switch Display keeps the rect and changes the
+    /// screen instead; Tidy arranges many windows at once (see `Tidy`), so for one window it
+    /// changes nothing.
+    ///
+    /// On a landscape screen Left and Right snap to that edge and cycle widths (with quarters on
+    /// a wide screen), Up and Down snap to that edge and cycle heights, and the Step actions
+    /// (⇧) move a window along its grid. A portrait screen swaps the two axes.
     public static func target(
-        for action: WindowAction, current: CGRect, previous: CGRect? = nil, screenWidth: CGFloat = 0
+        for action: WindowAction, current: CGRect, previous: CGRect? = nil,
+        screenWidth: CGFloat = 0, screenHeight: CGFloat = 0
     ) -> CGRect {
+        if screenHeight > screenWidth, let swapped = action.transposed {
+            return target(for: swapped, current: current.transposed,
+                          screenWidth: screenHeight, screenHeight: screenWidth).transposed
+        }
         switch action {
         case .moveLeft:
-            if let nudged = nudge(current, by: -1) { return nudged }
             let steps = widthCycle(screenWidth: screenWidth).map { CGRect(x: 0, y: 0, width: $0, height: 1) }
             return cycle(steps, current: current)
         case .moveRight:
-            if let nudged = nudge(current, by: 1) { return nudged }
             let steps = widthCycle(screenWidth: screenWidth).map { CGRect(x: 1 - $0, y: 0, width: $0, height: 1) }
             return cycle(steps, current: current)
         case .moveUp:
             return moveUp(current)
         case .moveDown:
             return moveDown(current)
+        case .stepLeft, .stepRight:
+            let quarters = screenWidth >= quarterWidthThreshold
+            return step(current, by: action == .stepLeft ? -1 : 1, grids: columnGrids, snapQuarters: quarters)
+        case .stepUp, .stepDown:
+            return step(current.transposed, by: action == .stepUp ? -1 : 1, grids: rowGrids, snapQuarters: false).transposed
         case .maximize:
             let full = CGRect(x: 0, y: 0, width: 1, height: 1)
             if full.isClose(to: current), let previous { return previous }
@@ -114,23 +150,47 @@ public enum Layout {
         }
     }
 
-    /// Left and Right on a window that sits on a column grid and isn't yet against that side's
-    /// edge: it steps one column that way, keeping its width and its rows, so three thirds (or
-    /// four quarters) can be set side by side. Off the grid, or against the edge, it is nil and
-    /// the key snaps to the edge and cycles widths as usual.
-    static func nudge(_ current: CGRect, by direction: CGFloat) -> CGRect? {
-        guard let (column, width) = gridColumns(current) else { return nil }
+    /// A grid a window can step along: the column (or row) it steps by, and the sizes that sit on it.
+    typealias Grid = (column: CGFloat, widths: [CGFloat])
+
+    /// Across the long axis a window steps by thirds (when ⅓ or ⅔ wide) or by quarters (when ¼,
+    /// ½ or ¾ wide); along the short axis, by thirds only.
+    static let columnGrids: [Grid] = [(third, [third, twoThirds]), (quarter, [quarter, half, threeQuarters])]
+    static let rowGrids: [Grid] = [(third, [third, twoThirds])]
+
+    /// The window one column further left (`direction` -1) or right (+1), keeping its width and
+    /// its rows, so three thirds (or four quarters) can be set side by side. Against that edge it
+    /// stays put. A window whose width or left edge isn't on one of `grids` is snapped onto the
+    /// nearest grid width and column instead, keeping its rows, and the next press steps it.
+    /// `snapQuarters` lets that snap choose ¼, ½ and ¾ widths (on a wide screen); without it a
+    /// window snaps to ⅓, ½ or ⅔, the widths Left and Right cycle through there.
+    static func step(_ current: CGRect, by direction: CGFloat, grids: [Grid], snapQuarters: Bool) -> CGRect {
+        guard let (column, width) = gridColumns(current, grids: grids) else {
+            return snapToGrid(current, grids: grids, quarters: snapQuarters)
+        }
         let x = (current.minX / column).rounded() * column
         let atEdge = direction < 0 ? x.isClose(to: 0) : (x + width).isClose(to: 1)
-        guard !atEdge else { return nil }
-        let nudged = min(max(x + direction * column, 0), 1 - width)
-        return CGRect(x: nudged, y: current.minY, width: width, height: current.height)
+        guard !atEdge else { return current }
+        let stepped = min(max(x + direction * column, 0), 1 - width)
+        return CGRect(x: stepped, y: current.minY, width: width, height: current.height)
     }
 
-    /// The column a window steps by, and its exact width: ⅓ for a window ⅓ or ⅔ wide, ¼ for one
-    /// ¼, ½ or ¾ wide. Nil when its width, or its left edge, isn't on that grid.
-    static func gridColumns(_ rect: CGRect) -> (column: CGFloat, width: CGFloat)? {
-        let grids: [(column: CGFloat, widths: [CGFloat])] = [(third, [third, twoThirds]), (quarter, [quarter, half, threeQuarters])]
+    /// `current` at the grid width nearest its own, at the column nearest its left edge.
+    static func snapToGrid(_ current: CGRect, grids: [Grid], quarters: Bool) -> CGRect {
+        let choices = grids.flatMap { grid in grid.widths.map { (column: grid.column, width: $0) } }
+            .filter { quarters || $0.column == third || $0.width.isClose(to: half) }
+        // Nearest width; a tie (½ between ⅓ and ⅔) goes to the smaller, so a snap never grows a window more than it shrinks one.
+        func distance(_ w: CGFloat) -> CGFloat { abs(w - current.width) }
+        guard let nearest = choices.min(by: {
+            distance($0.width).isClose(to: distance($1.width), tolerance: 1e-6) ? $0.width < $1.width : distance($0.width) < distance($1.width)
+        }) else { return current }
+        let x = min(max((current.minX / nearest.column).rounded() * nearest.column, 0), 1 - nearest.width)
+        return CGRect(x: x, y: current.minY, width: nearest.width, height: current.height)
+    }
+
+    /// The column a window steps by on the first of `grids` its width sits on, and its exact
+    /// width. Nil when its width, or its left edge, isn't on any of them.
+    static func gridColumns(_ rect: CGRect, grids: [Grid] = columnGrids) -> (column: CGFloat, width: CGFloat)? {
         for grid in grids {
             guard let width = grid.widths.first(where: { $0.isClose(to: rect.width) }) else { continue }
             let x = (rect.minX / grid.column).rounded() * grid.column
@@ -139,34 +199,18 @@ public enum Layout {
         return nil
     }
 
-    /// Up keeps the window's columns. At the top it cycles the height; a third-height window
-    /// climbs a third at a time; anything else jumps to the top.
+    /// Up keeps the window's columns. At the top it cycles the height; anywhere else it jumps
+    /// to the top, keeping its height.
     static func moveUp(_ current: CGRect) -> CGRect {
-        var y = current.minY
-        var height = current.height
-        if y <= layoutTolerance {
-            y = 0
-            height = cycle(heightCycle, current: height)
-        } else if height.isClose(to: 1.0 / 3) {
-            y = cycle([1.0 / 3, 0], current: y)
-        } else {
-            y = 0
-        }
-        return CGRect(x: current.minX, y: y, width: current.width, height: height)
+        let atTop = current.minY <= layoutTolerance
+        let height = atTop ? cycle(heightCycle, current: current.height) : current.height
+        return CGRect(x: current.minX, y: 0, width: current.width, height: height)
     }
 
     /// Down mirrors Up from the bottom edge.
     static func moveDown(_ current: CGRect) -> CGRect {
-        var y = current.minY
-        var height = current.height
-        if (1 - current.maxY).isClose(to: 0) {
-            height = cycle(heightCycle, current: height)
-            y = 1 - height
-        } else if height.isClose(to: 1.0 / 3) {
-            y = cycle([1.0 / 3, 1 - height], current: y)
-        } else {
-            y = 1 - height
-        }
-        return CGRect(x: current.minX, y: y, width: current.width, height: height)
+        let atBottom = (1 - current.maxY).isClose(to: 0)
+        let height = atBottom ? cycle(heightCycle, current: current.height) : current.height
+        return CGRect(x: current.minX, y: 1 - height, width: current.width, height: height)
     }
 }

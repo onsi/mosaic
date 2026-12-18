@@ -1,8 +1,9 @@
 import Carbon.HIToolbox
 import AppKit
 
-/// A global keyboard shortcut: a virtual key code and Carbon modifier flags.
-struct KeyCombo {
+/// A global keyboard shortcut: a virtual key code and modifier flags. See Shortcuts.swift for
+/// how one reads, records and is stored.
+struct KeyCombo: Equatable {
     let keyCode: Int
     let modifiers: NSEvent.ModifierFlags
 
@@ -14,21 +15,6 @@ struct KeyCombo {
         if modifiers.contains(.shift) { flags |= UInt32(shiftKey) }
         return flags
     }
-
-    /// The key as NSMenuItem shows it.
-    var keyEquivalent: String {
-        switch keyCode {
-        case kVK_LeftArrow: String(UnicodeScalar(NSLeftArrowFunctionKey)!)
-        case kVK_RightArrow: String(UnicodeScalar(NSRightArrowFunctionKey)!)
-        case kVK_UpArrow: String(UnicodeScalar(NSUpArrowFunctionKey)!)
-        case kVK_DownArrow: String(UnicodeScalar(NSDownArrowFunctionKey)!)
-        case kVK_Space: " "
-        case kVK_ANSI_M: "m"
-        case kVK_ANSI_C: "c"
-        case kVK_ANSI_T: "t"
-        default: ""
-        }
-    }
 }
 
 /// Registers global hotkeys with Carbon's `RegisterEventHotKey`, the system's own hotkey API.
@@ -38,6 +24,7 @@ final class HotKeys {
     private var handlers: [UInt32: () -> Void] = [:]
     private var refs: [EventHotKeyRef] = []
     private var eventHandler: EventHandlerRef?
+    private var nextID: UInt32 = 0
     private static let signature: OSType = 0x4D53_4943  // 'MSIC'
 
     init() {
@@ -58,7 +45,8 @@ final class HotKeys {
     /// Registers `combo`; returns false when another app already holds it.
     @discardableResult
     func register(_ combo: KeyCombo, action: @escaping () -> Void) -> Bool {
-        let id = UInt32(handlers.count + 1)
+        nextID += 1
+        let id = nextID
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(UInt32(combo.keyCode), combo.carbonModifiers,
                                          EventHotKeyID(signature: Self.signature, id: id),
@@ -67,5 +55,12 @@ final class HotKeys {
         refs.append(ref)
         handlers[id] = action
         return true
+    }
+
+    /// Lets go of every registered hotkey.
+    func unregisterAll() {
+        refs.forEach { UnregisterEventHotKey($0) }
+        refs = []
+        handlers = [:]
     }
 }

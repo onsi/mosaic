@@ -1,77 +1,181 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import MosaicCore
 
-private func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-    CGRect(x: x, y: y, width: w, height: h)
+private let screen = CGRect(x: 0, y: 25, width: 1512, height: 920)
+private let bigScreen = CGRect(x: 0, y: 30, width: 3840, height: 2130)
+
+private func centreShift(_ a: CGRect, _ b: CGRect) -> CGFloat {
+    hypot(a.midX - b.midX, a.midY - b.midY)
 }
 
-@Suite struct TidyGrid {
-    @Test(arguments: [
-        (1, [1]), (2, [2]), (3, [3]),
-        (4, [2, 2]), (5, [3, 2]), (7, [4, 3]), (8, [4, 4]),
-        (9, [3, 3, 3]), (10, [4, 3, 3]), (14, [5, 5, 4]),
-    ])
-    func rowsSplitEvenlyTopRowsTakingTheExtra(count: Int, rows: [Int]) {
-        #expect(Tidy.rowCounts(for: count) == rows)
+@Suite struct TidyOverlap {
+    @Test func windowsThatDontOverlapStayExactlyPut() {
+        let windows = [CGRect(x: 0, y: 25, width: 500, height: 400), CGRect(x: 600, y: 300, width: 500, height: 400)]
+        #expect(Tidy.arrange(windows, in: screen) == windows)
     }
 
-    @Test func cellsTileTheScreenExactly() {
-        for count in 1...Tidy.maxWindows {
-            let cells = Tidy.cells(for: count)
-            #expect(cells.count == count)
-            let area = cells.reduce(0) { $0 + $1.width * $1.height }
-            #expect(abs(area - 1) < 1e-9, "count \(count) covers \(area)")
-            #expect(cells.allSatisfy { r(0, 0, 1, 1).insetBy(dx: -1e-9, dy: -1e-9).contains($0) })
+    @Test func twoOverlappingWindowsPartWithLittleMovement() {
+        // 200 points of overlap; they fit side by side, so each should move about 100 points.
+        let windows = [CGRect(x: 300, y: 200, width: 500, height: 500), CGRect(x: 600, y: 220, width: 500, height: 500)]
+        let tidied = Tidy.arrange(windows, in: screen)
+        #expect(Tidy.overlapArea(tidied) < 1)
+        let moved = zip(windows, tidied).map { centreShift($0, $1) }.reduce(0, +)
+        #expect(moved < 260, "moved \(moved) points in all")
+        #expect(tidied[0].minX < tidied[1].minX, "they keep their left-to-right order")
+    }
+
+    @Test func aWindowCoveredByAnotherIsUncovered() {
+        let windows = [CGRect(x: 100, y: 100, width: 900, height: 700), CGRect(x: 300, y: 250, width: 400, height: 300)]
+        let tidied = Tidy.arrange(windows, in: screen)
+        let before = Tidy.overlapArea(windows), after = Tidy.overlapArea(tidied)
+        #expect(after < before * 0.05, "overlap \(before) → \(after)")
+    }
+
+    @Test func everyWindowStaysOnTheScreen() {
+        let windows = (0..<8).map { CGRect(x: 100 + 60 * $0, y: 80 + 40 * $0, width: 700, height: 500) }
+        for rect in Tidy.arrange(windows.map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }, in: screen) {
+            #expect(screen.insetBy(dx: -0.5, dy: -0.5).contains(rect), "\(rect)")
         }
     }
 
-    @Test func fiveWindowsMakeThreeOverTwo() {
-        #expect(Tidy.cells(for: 5) == [
-            r(0, 0, 1/3, 0.5), r(1/3, 0, 1/3, 0.5), r(2/3, 0, 1/3, 0.5),
-            r(0, 0.5, 0.5, 0.5), r(0.5, 0.5, 0.5, 0.5),
-        ])
+    @Test func aPileOfWindowsMostlyUntangles() {
+        // Eight windows stacked in a cascade: about four screens' worth, so they must shrink.
+        let windows = (0..<8).map { CGRect(x: 100 + 60 * CGFloat($0), y: 80 + 40 * CGFloat($0), width: 700, height: 500) }
+        let tidied = Tidy.arrange(windows, in: screen)
+        #expect(Tidy.overlapArea(tidied) < Tidy.overlapArea(windows) * 0.15)
+    }
+
+    @Test func withoutShrinkingSizesNeverChange() {
+        var options = Tidy.Options()
+        options.allowShrink = false
+        let windows = (0..<5).map { CGRect(x: 200 + 80 * CGFloat($0), y: 100 + 50 * CGFloat($0), width: 600, height: 450) }
+        let tidied = Tidy.arrange(windows, in: screen, options: options)
+        #expect(zip(windows, tidied).allSatisfy { $0.size == $1.size })
+        #expect(Tidy.overlapArea(tidied) < Tidy.overlapArea(windows) * 0.5)
+    }
+
+    @Test func shrinkingStopsAtTheMinimumScale() {
+        let windows = (0..<10).map { CGRect(x: 50 * CGFloat($0), y: 25 + 30 * CGFloat($0), width: 1000, height: 700) }
+        for (before, after) in zip(windows, Tidy.arrange(windows, in: screen)) {
+            #expect(after.width >= before.width * 0.5 - 0.5 && after.height >= before.height * 0.5 - 0.5)
+            #expect(after.width <= before.width + 0.5 && after.height <= before.height + 0.5)
+        }
+    }
+
+    @Test func theSameWindowsAlwaysTidyTheSameWay() {
+        let windows = (0..<6).map { CGRect(x: 150 + 90 * CGFloat($0), y: 60 + 45 * CGFloat($0), width: 800, height: 600) }
+        #expect(Tidy.arrange(windows, in: bigScreen) == Tidy.arrange(windows, in: bigScreen))
+    }
+
+    @Test func fourteenWindowsAreQuick() {
+        let windows = (0..<14).map { CGRect(x: 100 + 120 * CGFloat($0), y: 60 + 70 * CGFloat($0), width: 1200, height: 900) }
+        let start = Date()
+        _ = Tidy.arrange(windows, in: bigScreen)
+        #expect(Date().timeIntervalSince(start) < 0.5)
+    }
+
+    @Test func edgesEndUpAlignedNotAFewPointsApart() {
+        let windows = [CGRect(x: 300, y: 200, width: 500, height: 500), CGRect(x: 600, y: 230, width: 500, height: 500)]
+        let tidied = Tidy.arrange(windows, in: screen)
+        let gap = tidied[1].minX - tidied[0].maxX
+        #expect(abs(gap) < 0.5 || gap >= 12, "gap \(gap)")
     }
 }
 
-@Suite struct TidyAssignment {
-    @Test func windowsKeepTheirRoughArrangement() {
-        // Four windows roughly in the four corners, listed in a scrambled order.
-        let windows = [r(0.55, 0.6, 0.3, 0.3), r(0.05, 0.05, 0.4, 0.3), r(0.6, 0.1, 0.3, 0.2), r(0.1, 0.55, 0.3, 0.35)]
-        #expect(Tidy.layout(windows) == [r(0.5, 0.5, 0.5, 0.5), r(0, 0, 0.5, 0.5), r(0.5, 0, 0.5, 0.5), r(0, 0.5, 0.5, 0.5)])
+@Suite struct FillScreen {
+    private func coverage(_ rects: [CGRect], _ s: CGRect) -> CGFloat {
+        1 - Fill.uncoveredArea(rects, in: s) / (s.width * s.height)
     }
 
-    @Test func threeOverlappingWindowsSpreadByHorizontalOrder() {
-        let windows = [r(0.4, 0.1, 0.5, 0.8), r(0.0, 0.1, 0.5, 0.8), r(0.2, 0.1, 0.5, 0.8)]
-        #expect(Tidy.layout(windows) == [r(2/3, 0, 1/3, 1), r(0, 0, 1/3, 1), r(1/3, 0, 1/3, 1)])
+    @Test func uncoveredAreaIsExact() {
+        let s = CGRect(x: 0, y: 0, width: 100, height: 100)
+        #expect(Fill.uncoveredArea([], in: s) == 10_000)
+        #expect(Fill.uncoveredArea([CGRect(x: 0, y: 0, width: 50, height: 100)], in: s) == 5_000)
+        #expect(Fill.uncoveredArea([CGRect(x: 0, y: 0, width: 60, height: 60), CGRect(x: 40, y: 40, width: 60, height: 60)], in: s) == CGFloat(3_200))
     }
 
-    @Test func assignmentIsOptimalNotGreedy() {
-        // Greedy (first window takes its nearest cell) would give window 0 the left cell and
-        // strand window 1 far right; the optimum shifts window 0 right instead.
-        let cells = [r(0, 0, 0.5, 1), r(0.5, 0, 0.5, 1)]
-        let windows = [r(0.26, 0, 0, 1), r(0.0, 0, 0, 1)]
-        #expect(Tidy.assign(windows, to: cells) == [1, 0])
+    @Test func coversIsTrueOnlyWhenNothingIsLeftToFill() {
+        let s = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let halves = [CGRect(x: 0, y: 0, width: 500, height: 600), CGRect(x: 500, y: 0, width: 500, height: 600)]
+        #expect(Fill.covers(halves, s))
+        #expect(Fill.covers([halves[0], CGRect(x: 502, y: 0, width: 498, height: 600)], s), "a hairline gap still counts as covered")
+        #expect(!Fill.covers([halves[0]], s))
+        #expect(!Fill.covers([halves[0], CGRect(x: 500, y: 0, width: 500, height: 500)], s), "a strip along the bottom is left")
     }
 
-    @Test func fourteenWindowsAssignEveryCellOnce() {
-        let windows = (0..<14).map { i in r(CGFloat(i % 5) / 5, CGFloat(i / 5) / 3, 0.2, 0.3) }
-        let assignment = Tidy.assign(windows, to: Tidy.cells(for: 14))
-        #expect(Set(assignment) == Set(0..<14))
+    @Test func oneWindowFillsTheScreen() {
+        #expect(Fill.arrange([CGRect(x: 300, y: 200, width: 400, height: 300)], in: screen) == [screen])
+    }
+
+    @Test func twoWindowsSplitTheScreenWhereTheyMeet() {
+        let windows = [CGRect(x: 100, y: 100, width: 500, height: 400), CGRect(x: 800, y: 300, width: 500, height: 400)]
+        let filled = Fill.arrange(windows, in: screen)
+        #expect(coverage(filled, screen) > 0.999)
+        #expect(Tidy.overlapArea(filled) < 1)
+        #expect(filled[0].minX < filled[1].minX, "left stays left")
+    }
+
+    @Test(arguments: [3, 5, 8, 11, 14])
+    func messyDesktopsEndUpCoveredWithoutOverlap(count: Int) {
+        var rng = SplitMix64(seed: UInt64(count))
+        let windows = (0..<count).map { _ in
+            CGRect(x: 2000 * rng.unit(), y: 30 + 1000 * rng.unit(), width: 500 + 1200 * rng.unit(), height: 400 + 800 * rng.unit())
+        }
+        let filled = Fill.arrange(windows, in: bigScreen)
+        #expect(coverage(filled, bigScreen) > 0.97, "covered \(coverage(filled, bigScreen))")
+        #expect(Tidy.overlapArea(filled) < 1)
+        for rect in filled { #expect(bigScreen.insetBy(dx: -0.5, dy: -0.5).contains(rect)) }
+    }
+
+    /// ⌃⌥⌘T rolls a fresh seed each cycle, then fills from the tidied frames with that seed:
+    /// every seed must tidy and fill as well, and different seeds may arrange differently.
+    @Test func everySeedTidiesAndFillsWell() {
+        var rng = SplitMix64(seed: 8)
+        let windows = (0..<8).map { _ in
+            CGRect(x: 2000 * rng.unit(), y: 30 + 1000 * rng.unit(), width: 500 + 1200 * rng.unit(), height: 400 + 800 * rng.unit())
+        }
+        var arrangements: [[CGRect]] = []
+        for seed in UInt64(1)...8 {
+            var tidyOptions = Tidy.Options(); tidyOptions.seed = seed &* 0x9E37_79B9_7F4A_7C15
+            var fillOptions = Fill.Options(); fillOptions.tidy.seed = tidyOptions.seed
+            let tidied = Tidy.arrange(windows, in: bigScreen, options: tidyOptions)
+            #expect(Tidy.overlapArea(tidied) < 1, "seed \(seed) overlap \(Tidy.overlapArea(tidied)) \(tidied)")
+            let filled = Fill.arrange(tidied, in: bigScreen, options: fillOptions)
+            #expect(coverage(filled, bigScreen) > 0.97, "seed \(seed) covered \(coverage(filled, bigScreen))")
+            #expect(Tidy.overlapArea(filled) < 1, "seed \(seed)")
+            arrangements.append(tidied)
+        }
+        #expect(Set(arrangements.map { $0.map { "\($0)" }.joined() }).count > 1, "seeds should vary the tidy")
+    }
+
+    @Test func fillingIsRepeatable() {
+        let windows = (0..<6).map { CGRect(x: 150 + 90 * CGFloat($0), y: 60 + 45 * CGFloat($0), width: 800, height: 600) }
+        #expect(Fill.arrange(windows, in: bigScreen) == Fill.arrange(windows, in: bigScreen))
     }
 }
 
-@Suite struct TidyMalformedFrames {
-    @Test("A window reporting NaN or infinite geometry still gets a cell, without crashing")
-    func nonFiniteFrames() {
-        let windows = [
-            CGRect(x: CGFloat.nan, y: 0, width: 0.3, height: 0.3),
-            CGRect(x: 0.6, y: 0.1, width: 0.3, height: 0.3),
-            CGRect(x: CGFloat.infinity, y: -CGFloat.infinity, width: 0.3, height: 0.3),
-            CGRect(x: 0.1, y: 0.6, width: 0.3, height: 0.3),
-        ]
-        let cells = Tidy.assign(windows, to: Tidy.cells(for: windows.count))
-        #expect(Set(cells) == Set(0..<windows.count))
-        #expect(Tidy.layout(windows).count == windows.count)
+@Suite struct LockedWindows {
+    @Test func tidyNeverMovesALockedWindow() {
+        var options = Tidy.Options()
+        options.locked = [0]
+        let windows = [CGRect(x: 300, y: 200, width: 600, height: 500), CGRect(x: 500, y: 300, width: 600, height: 500)]
+        let tidied = Tidy.arrange(windows, in: screen, options: options)
+        #expect(tidied[0] == windows[0])
+        #expect(Tidy.overlapArea(tidied) < 1)
+    }
+
+    @Test func fillArrangesAroundALockedWindow() {
+        // A window that refused to grow, locked in the top-right corner: the other two can still
+        // tile the rest exactly (one takes the left, the other the strip under the locked one).
+        var options = Fill.Options()
+        options.locked = [1]
+        let windows = [CGRect(x: 0, y: 30, width: 1800, height: 2130), CGRect(x: 3040, y: 30, width: 800, height: 600),
+                       CGRect(x: 2000, y: 800, width: 1200, height: 900)]
+        let filled = Fill.arrange(windows, in: bigScreen, options: options)
+        #expect(filled[1] == windows[1])
+        #expect(Tidy.overlapArea(filled) < 1)
+        #expect(Fill.uncoveredArea(filled, in: bigScreen) < 0.03 * bigScreen.width * bigScreen.height)
     }
 }

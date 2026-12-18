@@ -7,10 +7,11 @@ private func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect
 }
 
 /// Presses `action` repeatedly from `start`, returning each rect it lands on.
-private func presses(_ action: WindowAction, from start: CGRect, times: Int, screenWidth: CGFloat = 1440) -> [CGRect] {
+private func presses(_ action: WindowAction, from start: CGRect, times: Int,
+                     screenWidth: CGFloat = 1440, screenHeight: CGFloat = 900) -> [CGRect] {
     var current = start
     return (0..<times).map { _ in
-        current = Layout.target(for: action, current: current, screenWidth: screenWidth)
+        current = Layout.target(for: action, current: current, screenWidth: screenWidth, screenHeight: screenHeight)
         return current
     }
 }
@@ -67,52 +68,100 @@ private func expectRects(_ actual: [CGRect], _ expected: [CGRect], sourceLocatio
                     [r(1/2, 0, 1/2, 1/2), r(1/2, 0, 1/2, 1/3)])
     }
 
-    @Test func thirdHeightWindowsClimbAThirdAtATime() {
-        expectRects(presses(.moveUp, from: r(0, 2/3, 1, 1/3), times: 3),
-                    [r(0, 1/3, 1, 1/3), r(0, 0, 1, 1/3), r(0, 0, 1, 1)])
+    @Test func aThirdHeightWindowJumpsToTheTopToo() {
+        expectRects(presses(.moveUp, from: r(0, 2/3, 1, 1/3), times: 2),
+                    [r(0, 0, 1, 1/3), r(0, 0, 1, 1)])
     }
 
     @Test func downMirrorsUp() {
         expectRects(presses(.moveDown, from: r(0, 0, 1/3, 1), times: 4),
                     [r(0, 1/3, 1/3, 2/3), r(0, 1/2, 1/3, 1/2), r(0, 2/3, 1/3, 1/3), r(0, 0, 1/3, 1)])
         expectRects(presses(.moveDown, from: r(0, 0, 1, 1/3), times: 2),
-                    [r(0, 1/3, 1, 1/3), r(0, 2/3, 1, 1/3)])
+                    [r(0, 2/3, 1, 1/3), r(0, 0, 1, 1)])
     }
 }
 
-@Suite struct Nudging {
-    @Test("Three thirds: right, left, then nudge one into the middle")
-    func thirdsNestleIntoTheMiddle() {
-        // A third against the right edge steps left a third at a time, then cycles widths at the edge.
-        expectRects(presses(.moveLeft, from: r(2/3, 0, 1/3, 1), times: 3),
-                    [r(1/3, 0, 1/3, 1), r(0, 0, 1/3, 1), r(0, 0, 2/3, 1)])
-        expectRects(presses(.moveRight, from: r(0, 0, 1/3, 1), times: 3),
-                    [r(1/3, 0, 1/3, 1), r(2/3, 0, 1/3, 1), r(1/3, 0, 2/3, 1)])
-    }
-
-    @Test func twoThirdsStepAThird() {
-        #expect(Layout.target(for: .moveRight, current: r(0, 0, 2/3, 1)).isClose(to: r(1/3, 0, 2/3, 1)))
-        #expect(Layout.target(for: .moveLeft, current: r(1/3, 0, 2/3, 1)).isClose(to: r(0, 0, 2/3, 1)))
+@Suite struct Stepping {
+    @Test("Three thirds: ⇧← and ⇧→ step a third at a time and stop at the edge")
+    func thirdsStepAThird() {
+        expectRects(presses(.stepLeft, from: r(2/3, 0, 1/3, 1), times: 3),
+                    [r(1/3, 0, 1/3, 1), r(0, 0, 1/3, 1), r(0, 0, 1/3, 1)])
+        expectRects(presses(.stepRight, from: r(0, 0, 1/3, 1), times: 3),
+                    [r(1/3, 0, 1/3, 1), r(2/3, 0, 1/3, 1), r(2/3, 0, 1/3, 1)])
+        #expect(Layout.target(for: .stepRight, current: r(0, 0, 2/3, 1)).isClose(to: r(1/3, 0, 2/3, 1)))
     }
 
     @Test("Quarters, halves and three-quarters step a quarter")
     func quarterGridStepsAQuarter() {
-        expectRects(presses(.moveLeft, from: r(3/4, 0, 1/4, 1), times: 4, screenWidth: 2560),
-                    [r(1/2, 0, 1/4, 1), r(1/4, 0, 1/4, 1), r(0, 0, 1/4, 1), r(0, 0, 3/4, 1)])
-        expectRects(presses(.moveRight, from: r(0, 0, 1/2, 1), times: 3),
-                    [r(1/4, 0, 1/2, 1), r(1/2, 0, 1/2, 1), r(2/3, 0, 1/3, 1)])
-        #expect(Layout.target(for: .moveLeft, current: r(1/4, 0, 3/4, 1)).isClose(to: r(0, 0, 3/4, 1)))
+        expectRects(presses(.stepLeft, from: r(3/4, 0, 1/4, 1), times: 3),
+                    [r(1/2, 0, 1/4, 1), r(1/4, 0, 1/4, 1), r(0, 0, 1/4, 1)])
+        expectRects(presses(.stepRight, from: r(0, 0, 1/2, 1), times: 3),
+                    [r(1/4, 0, 1/2, 1), r(1/2, 0, 1/2, 1), r(1/2, 0, 1/2, 1)])
     }
 
-    @Test func nudgingKeepsTheRows() {
-        #expect(Layout.target(for: .moveLeft, current: r(2/3, 1/2, 1/3, 1/2)).isClose(to: r(1/3, 1/2, 1/3, 1/2)))
+    @Test func steppingKeepsTheRows() {
+        #expect(Layout.target(for: .stepLeft, current: r(2/3, 1/2, 1/3, 1/2)).isClose(to: r(1/3, 1/2, 1/3, 1/2)))
     }
 
-    @Test func offGridWindowsSnapToTheEdgeAsBefore() {
-        #expect(Layout.target(for: .moveLeft, current: r(0.3, 0.2, 0.4, 0.5)).isClose(to: r(0, 0, 1/2, 1)))
-        #expect(Layout.target(for: .moveLeft, current: r(0.5, 0, 0.3, 1)).isClose(to: r(0, 0, 1/2, 1)))
-        #expect(Layout.target(for: .moveRight, current: r(0.1, 0, 1/3, 1)).isClose(to: r(1/2, 0, 1/2, 1)))
-        #expect(Layout.target(for: .moveRight, current: r(0, 0, 1, 1)).isClose(to: r(1/2, 0, 1/2, 1)))
+    @Test func plainLeftAndRightNoLongerStep() {
+        #expect(Layout.target(for: .moveLeft, current: r(2/3, 0, 1/3, 1)).isClose(to: r(0, 0, 1/2, 1)))
+        #expect(Layout.target(for: .moveRight, current: r(0, 0, 1/3, 1)).isClose(to: r(1/2, 0, 1/2, 1)))
+    }
+
+    @Test func offGridWindowsSnapOntoTheGridThenStep() {
+        // 0.4 wide at 0.3: nearest width ⅓, nearest third-column ⅓; rows kept.
+        let offGrid = r(0.3, 0.2, 0.4, 0.5)
+        expectRects(presses(.stepLeft, from: offGrid, times: 2), [r(1/3, 0.2, 1/3, 0.5), r(0, 0.2, 1/3, 0.5)])
+        // A third-width window off its columns snaps to the nearest one.
+        #expect(Layout.target(for: .stepRight, current: r(0.1, 0, 1/3, 1)).isClose(to: r(0, 0, 1/3, 1)))
+        // Vertically, thirds only: 0.5 tall at 0.2 snaps to ⅓ tall (the tie goes to the smaller) at the nearest third row.
+        #expect(Layout.target(for: .stepUp, current: offGrid).isClose(to: r(0.3, 1/3, 0.4, 1/3)))
+    }
+
+    @Test func quarterSizesAreOnlySnappedToOnWideScreens() {
+        let nearQuarter = r(0.05, 0, 0.27, 1)
+        #expect(Layout.target(for: .stepRight, current: nearQuarter).isClose(to: r(0, 0, 1/3, 1)))
+        #expect(Layout.target(for: .stepRight, current: nearQuarter, screenWidth: 2560, screenHeight: 1440).isClose(to: r(0, 0, 1/4, 1)))
+    }
+
+    @Test func againstTheEdgeAStepStaysPut() {
+        #expect(Layout.target(for: .stepLeft, current: r(0, 0, 1/3, 1)) == r(0, 0, 1/3, 1))
+    }
+
+    @Test("⇧↑ and ⇧↓ step a third at a time, thirds only")
+    func rowsStepByThirdsOnly() {
+        expectRects(presses(.stepUp, from: r(0, 2/3, 1/2, 1/3), times: 3),
+                    [r(0, 1/3, 1/2, 1/3), r(0, 0, 1/2, 1/3), r(0, 0, 1/2, 1/3)])
+        #expect(Layout.target(for: .stepDown, current: r(1/2, 0, 1/2, 2/3)).isClose(to: r(1/2, 1/3, 1/2, 2/3)))
+        // A half-height window isn't on the thirds grid: it snaps to ⅓ (a tie goes to the smaller).
+        #expect(Layout.target(for: .stepDown, current: r(0, 0, 1, 1/2)).isClose(to: r(0, 0, 1, 1/3)))
+    }
+}
+
+@Suite struct PortraitScreens {
+    // A portrait screen, 1440 wide and 2560 tall: the axes swap.
+    func presses(_ action: WindowAction, from start: CGRect, times: Int) -> [CGRect] {
+        MosaicCoreTests.presses(action, from: start, times: times, screenWidth: 1440, screenHeight: 2560)
+    }
+
+    @Test func upAndDownCycleHeightsWithQuarters() {
+        expectRects(presses(.moveUp, from: r(0.3, 0.2, 0.4, 0.5), times: 6),
+                    [r(0, 0, 1, 1/2), r(0, 0, 1, 1/3), r(0, 0, 1, 1/4), r(0, 0, 1, 3/4), r(0, 0, 1, 2/3), r(0, 0, 1, 1/2)])
+        #expect(presses(.moveDown, from: r(0.3, 0.2, 0.4, 0.5), times: 1)[0].isClose(to: r(0, 1/2, 1, 1/2)))
+    }
+
+    @Test func leftAndRightBehaveAsUpAndDownDoOnLandscape() {
+        expectRects(presses(.moveLeft, from: r(1/2, 0, 1/2, 1/3), times: 3),
+                    [r(0, 0, 1/2, 1/3), r(0, 0, 1/3, 1/3), r(0, 0, 1, 1/3)])
+        expectRects(presses(.moveRight, from: r(0, 1/2, 1, 1/2), times: 2),
+                    [r(1/3, 1/2, 2/3, 1/2), r(1/2, 1/2, 1/2, 1/2)])
+    }
+
+    @Test func steppingSwapsToo() {
+        // ⇧↓ steps a quarter-height window down a quarter; ⇧→ steps by thirds only.
+        #expect(presses(.stepDown, from: r(0, 0, 1, 1/4), times: 1)[0].isClose(to: r(0, 1/4, 1, 1/4)))
+        #expect(presses(.stepRight, from: r(0, 0, 1/3, 1/2), times: 1)[0].isClose(to: r(1/3, 0, 1/3, 1/2)))
+        #expect(presses(.stepRight, from: r(0, 0, 1/2, 1), times: 1)[0].isClose(to: r(0, 0, 1/3, 1)))
     }
 }
 

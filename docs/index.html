@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mosaic: make window tiling fun again</title>
+<meta name="description" content="Mosaic is a tiny, free macOS menu bar app that makes window tiling fun again.">
+<link rel="icon" href="favicon.png">
+<style>
+  :root {
+    --slate-1: #34485c; --slate-2: #141c26; --ink: #f4f1e8; --muted: #b8c4cf; --black: #111;
+    --blue: #3aa6dd; --amber: #fbbd3c; --coral: #e8433f; --green: #6cc985; --purple: #a98bf5; --cyan: #5fd6d0; --yellow: #ffe14d;
+  }
+  * { box-sizing: border-box; }
+  /* The canvas is solid slate, so overscroll and fast scrolls never show white. The gradient and its dots sit on
+     their own fixed, composited layer instead of background-attachment: fixed, which Safari repaints on every scroll. */
+  html { background: var(--slate-2); }
+  body {
+    margin: 0; color: var(--ink); overflow-x: clip;
+    font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none; will-change: transform;
+    background: radial-gradient(circle, rgba(255,255,255,.045) 1.4px, transparent 1.9px) 0 0 / 12px 12px,
+                linear-gradient(180deg, var(--slate-1), var(--slate-2) 70%); }
+  main { max-width: 880px; margin: 0 auto; padding: 0 24px 72px; }
+  a { color: var(--yellow); }
+  code, kbd, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* comic type: heavy italic capitals with an ink outline and a hard shadow */
+  .pow { font-style: italic; font-weight: 900; text-transform: uppercase; letter-spacing: .01em;
+    color: var(--yellow); -webkit-text-stroke: 2px var(--black); paint-order: stroke fill; text-shadow: 4px 4px 0 var(--black); }
+
+  /* header: icon and title side by side on a burst of rays, the tagline in a speech bubble */
+  header { position: relative; text-align: center; padding: 70px 0 40px; }
+  header::before { content: ""; position: absolute; z-index: -1; inset: 0 -40vw;
+    background: repeating-conic-gradient(from 0deg at 50% 38%, rgba(255,225,77,.10) 0 5deg, transparent 5deg 12deg);
+    -webkit-mask-image: radial-gradient(ellipse at 50% 38%, #000 25%, transparent 70%); mask-image: radial-gradient(ellipse at 50% 38%, #000 25%, transparent 70%); }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap; }
+  .brand img { width: 150px; height: 150px; transform: rotate(-6deg); filter: drop-shadow(7px 7px 0 var(--black)); }
+  h1 { margin: 0; font: italic 900 112px/1 -apple-system, "Helvetica Neue", sans-serif; text-transform: uppercase; letter-spacing: -.01em; }
+  h1 span { display: inline-block; -webkit-text-stroke: 4px var(--black); paint-order: stroke fill; text-shadow: 6px 6px 0 var(--black); }
+  h1 span:nth-child(1) { color: var(--blue); transform: rotate(-6deg) translateY(4px); }
+  h1 span:nth-child(2) { color: var(--amber); transform: rotate(4deg) translateY(-6px); }
+  h1 span:nth-child(3) { color: var(--coral); transform: rotate(-3deg) translateY(2px); }
+  h1 span:nth-child(4) { color: var(--green); transform: rotate(5deg) translateY(-4px); }
+  h1 span:nth-child(5) { color: var(--yellow); transform: rotate(-5deg) translateY(5px); }
+  h1 span:nth-child(6) { color: var(--cyan); transform: rotate(3deg) translateY(-3px); }
+  .tagline { position: relative; display: inline-block; margin: 30px 0 38px; padding: 14px 26px; color: var(--black);
+    font: italic 900 26px/1.15 -apple-system, "Helvetica Neue", sans-serif; text-transform: uppercase; letter-spacing: .01em;
+    background: #fff; border: 4px solid var(--black); border-radius: 40px; box-shadow: 6px 6px 0 var(--black); transform: rotate(2deg); }
+  /* the bubble's tail, pointing up at the title */
+  .tagline::before, .tagline::after { content: ""; position: absolute; left: 34%; border-style: solid; }
+  .tagline::before { top: -26px; border-width: 0 0 26px 26px; border-color: transparent transparent var(--black) transparent; margin-left: -4px; }
+  .tagline::after { top: -17px; border-width: 0 0 19px 19px; border-color: transparent transparent #fff transparent; }
+  @media (max-width: 640px) { h1 { font-size: 64px; } .brand img { width: 96px; height: 96px; } .tagline { font-size: 17px; padding: 12px 18px; } }
+
+  /* buttons: halftone fill, ink border, hard shadow */
+  .buttons { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
+  .button {
+    display: inline-block; padding: 11px 24px; color: var(--black); text-decoration: none;
+    font: italic 900 18px/1.2 -apple-system, "Helvetica Neue", sans-serif; text-transform: uppercase; letter-spacing: .02em;
+    border: 3px solid var(--black); border-radius: 8px; box-shadow: 5px 5px 0 var(--black);
+    background: radial-gradient(circle, rgba(0,0,0,.16) 1.3px, transparent 1.8px) 0 0 / 7px 7px, var(--yellow);
+    transform: rotate(-2deg); transition: transform .12s, box-shadow .12s;
+  }
+  .button.cyan { transform: rotate(1.5deg); background-color: var(--cyan); }
+  .button:hover { transform: translate(-2px, -2px) rotate(-2deg); box-shadow: 8px 8px 0 var(--black); }
+  .button:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--black); }
+
+  /* the hero: a comic panel whose windows slide and resize as shortcuts get smashed */
+  .screen {
+    position: relative; margin: 14px auto 72px; max-width: 700px; aspect-ratio: 16 / 9; border-radius: 10px;
+    border: 4px solid var(--black); box-shadow: 9px 9px 0 var(--black);
+    background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,.035) 0 6deg, transparent 6deg 12deg), #18222e;
+  }
+  .win {
+    /* isolate: each window stacks as a whole, so its title bar can't poke through a window above it */
+    position: absolute; isolation: isolate; border: 3px solid var(--black); border-radius: 8px; overflow: hidden; box-shadow: 5px 5px 0 var(--black);
+    /* fast in, overshoot, snap back */
+    --snap: .36s cubic-bezier(.34, 1.75, .5, 1);
+    transition: left var(--snap), top var(--snap), width var(--snap), height var(--snap), outline-color .2s;
+    outline: 4px solid transparent; outline-offset: 3px;
+  }
+  .win.active { outline-color: var(--yellow); }
+  /* title bar */
+  .win::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: 18px; border-bottom: 3px solid var(--black);
+    background: radial-gradient(circle at 10px 8px, var(--black) 3px, transparent 3.5px), radial-gradient(circle at 22px 8px, var(--black) 3px, transparent 3.5px),
+                radial-gradient(circle at 34px 8px, var(--black) 3px, transparent 3.5px), #fff4d6; }
+  /* each window its own print: the texture sits on ::after, masked so some fade */
+  .win::after { content: ""; position: absolute; inset: 18px 0 0 0; }
+  .w1 { background: var(--blue); }
+  .w1::after { background: radial-gradient(circle, #15508a 3.4px, transparent 4px) 0 0 / 11px 11px;
+    -webkit-mask-image: linear-gradient(135deg, transparent 5%, #000 85%); mask-image: linear-gradient(135deg, transparent 5%, #000 85%); }
+  .w2 { background: var(--amber); }
+  .w2::after { background: repeating-linear-gradient(-45deg, rgba(232,98,20,.55) 0 7px, transparent 7px 15px); }
+  .w3 { background: var(--coral); }
+  .w3::after { background: radial-gradient(circle, #ffb3bd 4px, transparent 4.6px) 0 0 / 16px 16px,
+                            radial-gradient(circle, #ffb3bd 4px, transparent 4.6px) 8px 8px / 16px 16px; }
+  .w4 { background: var(--green); }
+  .w4::after { background: radial-gradient(circle, #1d6b3a 1.8px, transparent 2.3px) 0 0 / 7px 7px;
+    -webkit-mask-image: radial-gradient(ellipse at 70% 30%, transparent 20%, #000 75%); mask-image: radial-gradient(ellipse at 70% 30%, transparent 20%, #000 75%); }
+
+  /* the comic burst that pops up with each smash, mid-screen and above every window */
+  .burst-text { font-family: -apple-system, "Helvetica Neue", sans-serif; font-style: italic; font-weight: 900;
+    fill: #ffd21f; stroke: var(--black); stroke-width: 6; paint-order: stroke; stroke-linejoin: round;
+    text-anchor: middle; dominant-baseline: middle; }
+  .smash-burst { position: absolute; left: 50%; top: 50%; width: min(280px, 48%); z-index: 100; pointer-events: none;
+    transform: translate(-50%, -50%) rotate(-4deg); overflow: visible; }
+  .smash-burst.pop { animation: pop .32s cubic-bezier(.2, 2.2, .4, 1); }
+  @keyframes pop { from { transform: translate(-50%, -50%) rotate(-24deg) scale(.15); } }
+  @media (prefers-reduced-motion: reduce) { .win { transition: none; } .smash-burst { display: none; } }
+
+  /* features: comic panels with popping captions */
+  .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 46px 26px; margin-top: 20px; }
+  @media (max-width: 640px) { .features { grid-template-columns: 1fr; } }
+  .feature { position: relative; isolation: isolate; color: var(--black); padding: 34px 22px 20px; border: 4px solid var(--black); border-radius: 6px;
+    box-shadow: 7px 7px 0 var(--black); background: var(--tint); }
+  /* each panel its own print, on ::before behind the text */
+  .feature::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 2px; }
+  .feature:nth-child(1) { --tint: #c6ecfb; --dot: #94d4f0; transform: rotate(-1.2deg); }
+  .feature:nth-child(1)::before { background: radial-gradient(circle, var(--dot) 3.2px, transparent 3.8px) 0 0 / 14px 14px,
+                                              radial-gradient(circle, var(--dot) 3.2px, transparent 3.8px) 7px 7px / 14px 14px; }
+  .feature:nth-child(2) { --tint: #fff0a8; --dot: #f7d65a; transform: rotate(1deg); }
+  .feature:nth-child(2)::before { background: repeating-linear-gradient(-45deg, var(--dot) 0 5px, transparent 5px 12px); opacity: .75; }
+  .feature:nth-child(3) { --tint: #ffd0d4; --dot: #f8a4ae; transform: rotate(.8deg); }
+  .feature:nth-child(3)::before { background: radial-gradient(circle, var(--dot) 2.8px, transparent 3.3px) 0 0 / 9px 9px;
+    -webkit-mask-image: linear-gradient(160deg, #000 10%, transparent 90%); mask-image: linear-gradient(160deg, #000 10%, transparent 90%); }
+  .feature:nth-child(4) { --tint: #cdf2d6; --dot: #97dcaa; transform: rotate(-1deg); }
+  .feature:nth-child(4)::before { background: repeating-conic-gradient(from 0deg at 85% 100%, var(--dot) 0 4deg, transparent 4deg 10deg); opacity: .8; }
+  .feature h3 { position: absolute; top: -24px; left: 16px; margin: 0; padding: 6px 14px; font: italic 900 20px/1.1 -apple-system, "Helvetica Neue", sans-serif;
+    text-transform: uppercase; letter-spacing: .02em; color: var(--black); border: 3px solid var(--black); border-radius: 5px; box-shadow: 4px 4px 0 var(--black);
+    background: radial-gradient(circle, rgba(0,0,0,.15) 1.2px, transparent 1.7px) 0 0 / 6px 6px, var(--yellow); transform: rotate(-3deg); }
+  .feature:nth-child(even) h3 { transform: rotate(2.5deg); left: auto; right: 16px; }
+  .feature p { margin: 0; font-size: 16.5px; font-weight: 500; }
+
+  h2 { font-size: 40px; line-height: 1; margin: 72px 0 26px; transform: rotate(-2deg); }
+
+  /* the "Smash = ⌃⌥⌘" panel */
+  .comic-wrap { text-align: center; margin: 0 0 30px; }
+  .comic { display: inline-block; padding: 12px 22px; color: var(--black);
+    font: italic 900 34px/1 -apple-system, "Helvetica Neue", sans-serif; text-transform: uppercase; letter-spacing: .02em;
+    background: radial-gradient(circle, rgba(0,0,0,.14) 1.2px, transparent 1.6px) 0 0 / 7px 7px, var(--yellow);
+    border: 4px solid var(--black); border-radius: 6px; box-shadow: 7px 7px 0 var(--black); transform: rotate(-3deg); }
+  .comic kbd { font: 900 30px/1 ui-monospace, Menlo, monospace; background: #fff; color: var(--black); border: 3px solid var(--black); border-radius: 8px; padding: 2px 10px; box-shadow: none; }
+
+  /* shortcuts: a strip of colour per row */
+  table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--black); background: #fff7e3;
+    border: 4px solid var(--black); border-radius: 8px; box-shadow: 8px 8px 0 var(--black); overflow: hidden; }
+  td { padding: 12px 18px; border-top: 3px solid var(--black); font-weight: 600; }
+  tr:first-child td { border-top: 0; }
+  td:first-child { white-space: nowrap; width: 1%; border-right: 3px solid var(--black); font-style: italic; font-weight: 900; text-transform: uppercase;
+    background: var(--print), var(--row); }
+  /* each row its own colour and its own print */
+  tr:nth-child(1) { --row: var(--blue);   --print: radial-gradient(circle, rgba(0,0,0,.16) 1.6px, transparent 2.1px) 0 0 / 8px 8px; }
+  tr:nth-child(2) { --row: var(--amber);  --print: repeating-linear-gradient(-45deg, rgba(200,80,0,.32) 0 5px, transparent 5px 11px); }
+  tr:nth-child(3) { --row: var(--coral);  --print: radial-gradient(circle, rgba(255,190,200,.75) 3.2px, transparent 3.8px) 0 0 / 13px 13px,
+                                                    radial-gradient(circle, rgba(255,190,200,.75) 3.2px, transparent 3.8px) 6.5px 6.5px / 13px 13px; }
+  tr:nth-child(4) { --row: var(--green);  --print: repeating-linear-gradient(45deg, rgba(0,70,30,.22) 0 2px, transparent 2px 8px),
+                                                    repeating-linear-gradient(-45deg, rgba(0,70,30,.22) 0 2px, transparent 2px 8px); }
+  tr:nth-child(5) { --row: var(--purple); --print: repeating-conic-gradient(from 0deg at 0% 50%, rgba(255,255,255,.28) 0 5deg, transparent 5deg 11deg); }
+  tr:nth-child(6) { --row: var(--cyan);   --print: radial-gradient(circle, rgba(0,60,70,.22) 1px, transparent 1.4px) 0 0 / 5px 5px; }
+  tr:nth-child(odd) td:last-child { background: #fff0cc; }
+  kbd { display: inline-block; min-width: 1.6em; text-align: center; background: #fff; color: var(--black); font-weight: 800; font-style: normal; font-size: 15px;
+    border: 2px solid var(--black); border-radius: 6px; padding: 1px 6px; box-shadow: 2px 2px 0 var(--black); }
+
+  pre { background: #0d1218; color: var(--yellow); border: 4px solid var(--black); border-radius: 8px; box-shadow: 8px 8px 0 var(--black);
+    padding: 18px 20px; overflow-x: auto; font-size: 15.5px; }
+  .note { color: var(--muted); font-size: 16px; }
+
+  .tips { text-align: center; margin-top: 72px; padding: 30px; color: var(--black); border: 4px solid var(--black); border-radius: 8px; box-shadow: 9px 9px 0 var(--black);
+    background: radial-gradient(circle, #f8a4ae 2.2px, transparent 2.8px) 0 0 / 10px 10px, #ffd0d4; transform: rotate(-1deg); }
+  .tips p { margin: 0 0 18px; font-weight: 700; font-size: 18px; }
+  footer { text-align: center; color: var(--muted); font-size: 14px; margin-top: 48px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <pattern id="dots-red" width="9" height="9" patternUnits="userSpaceOnUse">
+      <rect width="9" height="9" fill="#e5322d"/><circle cx="4.5" cy="4.5" r="2.4" fill="#f59aa6"/>
+    </pattern>
+    <pattern id="dots-orange" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="8" fill="#f59a23"/><circle cx="4" cy="4" r="1.8" fill="#ffc94d"/>
+    </pattern>
+    <pattern id="dots-cream" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="8" fill="#fff4d6"/><circle cx="4" cy="4" r="1.3" fill="#f6d27a"/>
+    </pattern>
+  </defs>
+</svg>
+<main>
+  <header>
+    <div class="brand">
+      <img src="icon.png" alt="Mosaic's icon: four coloured tiles on slate">
+      <h1 aria-label="Mosaic"><span>M</span><span>o</span><span>s</span><span>a</span><span>i</span><span>c</span></h1>
+    </div>
+    <p class="tagline">Make window tiling fun again.</p>
+    <div class="buttons">
+      <a class="button" href="#install">Install</a>
+      <a class="button cyan" href="https://github.com/onsi/mosaic">View on GitHub</a>
+    </div>
+  </header>
+
+  <div class="screen" id="screen" aria-hidden="true">
+    <svg class="smash-burst" id="smash-burst" viewBox="-16 -16 292 162">
+      <path d="M230.0,66.4 A19.0,19.0 0 0 1 214.9,90.3 A23.9,23.9 0 0 1 180.1,106.5 A30.9,30.9 0 0 1 132.4,113.0 A32.0,32.0 0 0 1 84.4,107.7 A27.1,27.1 0 0 1 42.6,88.3 A17.0,17.0 0 0 1 30.0,65.1 A19.9,19.9 0 0 1 44.7,39.9 A22.7,22.7 0 0 1 78.9,23.7 A37.0,37.0 0 0 1 132.7,17.0 A30.4,30.4 0 0 1 178.0,22.9 A30.6,30.6 0 0 1 218.1,42.3 A16.4,16.4 0 0 1 230.0,66.4 Z" fill="url(#dots-orange)" stroke="#111" stroke-width="4" stroke-linejoin="round"/>
+      <polygon points="278.1,66.3 190.1,74.9 260.9,108.1 174.0,85.4 194.6,133.6 141.3,93.5 130.6,134.5 114.2,95.3 72.6,126.9 87.0,89.2 16.3,96.8 75.9,71.4 2.6,63.9 68.9,58.7 14.5,33.0 89.0,40.2 48.3,-4.9 114.7,34.1 123.6,-16.8 148.0,33.0 202.9,6.0 168.6,43.8 235.3,29.1 187.3,56.0" fill="url(#dots-red)" stroke="#111" stroke-width="5" stroke-linejoin="round"/>
+      <polygon points="228.2,76.5 178.4,81.4 194.9,101.8 154.6,90.8 134.9,114.7 118.8,91.8 78.5,108.6 86.3,81.1 25.9,80.7 68.9,66.2 41.5,56.5 83.0,50.9 66.3,32.0 104.4,39.7 122.3,14.9 145.3,37.1 185.2,24.0 174.3,47.5 234.7,49.3 192.0,64.5" fill="url(#dots-cream)" stroke="#111" stroke-width="4" stroke-linejoin="round"/>
+      <text x="130" y="68" transform="rotate(-5 130 65)" class="burst-text" font-size="38" id="smash-burst-text">SMASH ←</text>
+    </svg>
+    <div class="win w1"></div><div class="win w2"></div><div class="win w3"></div><div class="win w4"></div>
+  </div>
+
+  <div class="features">
+    <div class="feature"><h3>Cycle through sizes</h3>
+      <p>Smash one intuitive shortcut to cycle through halves, thirds, and quarters.</p></div>
+    <div class="feature"><h3>Shift along the grid</h3>
+      <p>Add ⇧ to shift a window's position without changing its size.</p></div>
+    <div class="feature"><h3>Tidy, like magic</h3>
+      <p>Smash one key to untangle overlapping windows. Smash it again to have them fill the screen. Then smash <em>again</em> to bring back the mess and try a new arrangement.</p></div>
+    <div class="feature"><h3>Tiny and free</h3>
+      <p>A menu bar app that does one thing well. Open source, MIT licensed.</p></div>
+  </div>
+
+  <h2 class="pow">Shortcuts</h2>
+  <div class="comic-wrap">
+    <div class="comic">Smash = <kbd>⌃⌥⌘</kbd></div>
+  </div>
+  <table>
+    <tr><td>Smash <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>Intuitively cycle through window sizes</td></tr>
+    <tr><td>Smash <kbd>⇧</kbd> <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>Shift windows along the grid</td></tr>
+    <tr><td>Smash <kbd>M</kbd></td><td>Maximize. Smash again to restore</td></tr>
+    <tr><td>Smash <kbd>C</kbd></td><td>Center, a little smaller each smash</td></tr>
+    <tr><td>Smash <kbd>Space</kbd></td><td>Hop to the next display</td></tr>
+    <tr><td>Smash <kbd>T</kbd></td><td>Tidy, then fill, then undo</td></tr>
+  </table>
+
+  <h2 class="pow" id="install">Install</h2>
+  <pre>brew tap onsi/tap
+brew trust onsi/tap
+brew install --cask onsi/tap/mosaic</pre>
+  <p class="note">Or <a href="https://github.com/onsi/mosaic/releases/latest">download the latest release</a> and drag Mosaic to Applications.</p>
+  <p class="note">Mosaic will need some scary-sounding permissions to get access to your windows. We only ever move your windows around, never your data.</p>
+
+  <div class="tips">
+    <p>Mosaic is free. If it saves you some fiddling, buy us a coffee.</p>
+    <a class="button" href="https://github.com/sponsors/onsi">Leave a tip</a>
+  </div>
+
+  <footer>
+    Made by Haiku Creations LLC · <a href="https://github.com/onsi/mosaic">Source</a> · <a href="https://github.com/onsi/mosaic/blob/master/LICENSE">MIT License</a>
+  </footer>
+</main>
+<script>
+// The hero: each step smashes a shortcut and moves the windows to that layout ([left, top, width, height] in %).
+(() => {
+  const g = 1.5, half = 50 - 1.5 * g, full = 100 - 2 * g, third = 100 / 3 - 1.5 * g;
+  const mess = [[8, 12, 46, 56], [36, 26, 40, 52], [18, 44, 36, 46], [56, 7, 34, 40]];
+  const steps = [
+    { key: "", win: -1, rects: mess },
+    { key: "←", win: 0, rects: [[g, g, half, full], mess[1], mess[2], mess[3]] },
+    { key: "→", win: 1, rects: [[g, g, half, full], [50 + g / 2, g, half, full], mess[2], mess[3]] },
+    { key: "→", win: 1, rects: [[g, g, half, full], [100 - g - third, g, third, full], mess[2], mess[3]] },
+    { key: "T", win: -1, rects: [[g, g, half, full], [50 + g / 2, g, half, half], [50 + g / 2, 50 + g / 2, 23, half], [75.5, 50 + g / 2, 23, half]] },
+    { key: "M", win: 2, rects: [[g, g, half, full], [50 + g / 2, g, half, half], [g, g, full, full], [75.5, 50 + g / 2, 23, half]] },
+    { key: "M", win: 2, rects: [[g, g, half, full], [50 + g / 2, g, half, half], [50 + g / 2, 50 + g / 2, 23, half], [75.5, 50 + g / 2, 23, half]] },
+    { key: "←", win: 0, rects: [[g, g, third, full], [50 + g / 2, g, half, half], [50 + g / 2, 50 + g / 2, 23, half], [75.5, 50 + g / 2, 23, half]] },
+    { key: "C", win: 0, rects: [[20, 15, 60, 70], [50 + g / 2, g, half, half], [50 + g / 2, 50 + g / 2, 23, half], [75.5, 50 + g / 2, 23, half]] },
+    { key: "T", win: -1, rects: mess },
+  ];
+  const wins = [...document.querySelectorAll("#screen .win")];
+  const burst = document.getElementById("smash-burst"), burstText = document.getElementById("smash-burst-text");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let i = 0, order = [0, 1, 2, 3];
+  function show(step) {
+    step.rects.forEach(([l, t, w, h], n) => Object.assign(wins[n].style, { left: l + "%", top: t + "%", width: w + "%", height: h + "%" }));
+    wins.forEach((w, n) => w.classList.toggle("active", n === step.win));
+    // Bring the smashed window to the front; z stays 1–4, under the burst.
+    if (step.win >= 0) { order = order.filter(n => n !== step.win).concat(step.win); order.forEach((n, k) => wins[n].style.zIndex = k + 1); }
+    burst.style.visibility = step.key ? "visible" : "hidden";
+    if (step.key) {
+      burstText.textContent = "SMASH " + step.key;
+      burst.classList.remove("pop"); void burst.getBoundingClientRect(); burst.classList.add("pop");
+    }
+  }
+  order.forEach((n, k) => wins[n].style.zIndex = k + 1);
+  if (reduced) return show(steps[4]);
+  show(steps[0]);
+  setInterval(() => show(steps[i = (i + 1) % steps.length]), 1100);
+})();
+</script>
+</body>
+</html>

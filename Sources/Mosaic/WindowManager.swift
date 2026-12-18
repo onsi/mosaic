@@ -6,12 +6,38 @@ import MosaicCore
 final class WindowManager {
     /// Each window's rect (normalized) before Mosaic last moved it, for maximize to restore.
     private var previousRects: [WindowKey: CGRect] = [:]
-    /// The last tidy, for a second ⌃⌥⌘T to undo.
-    private var lastTidy: [(window: AXWindow, from: CGRect, to: CGRect)] = []
+    /// The last step of the tidy → fill → undo cycle on each screen, for the next press of
+    /// ⌃⌥⌘T there to step on from. Each screen keeps its own cycle.
+    private var lastTidies: [TidyRecord] = []
+
+    private struct TidyRecord {
+        /// The usable area of the screen it tidied.
+        let screen: CGRect
+        let step: Step
+        /// The random seed the cycle's tidy and fill share: each fresh cycle rolls a new one,
+        /// so tidying the same windows again can give a different, equally good arrangement.
+        let seed: UInt64
+        var windows: [TidiedWindow]
+    }
+
+    /// Where a screen is in its cycle.
+    private enum Step { case tidy, fill }
+
+    private struct TidiedWindow {
+        let window: AXWindow
+        let from: CGRect
+        /// The frame Mosaic asked for, and the frames the window actually took. Apps often round
+        /// what they're given (Terminal to whole character cells, others to a minimum size), or
+        /// settle a moment later, so the request alone can't tell "untouched" from "moved".
+        var settled: [CGRect]
+    }
+
+    /// How far a tidied window may be from a frame it took and still count as untouched.
+    private static let untouchedTolerance: CGFloat = 4
 
     func perform(_ action: WindowAction) {
-        if action == .tidy { return tidy() }
-        lastTidy = []
+        if action == .tidy { return arrangeScreen() }
+        lastTidies = []
 
         let window: AXWindow
         switch AXWindow.focused() {
@@ -32,7 +58,7 @@ final class WindowManager {
         let key = WindowKey(element: window.element)
 
         let target = Layout.target(for: action, current: current, previous: previousRects[key],
-                                   screenWidth: screen.visibleFrame.width)
+                                   screenWidth: screen.visibleFrame.width, screenHeight: screen.visibleFrame.height)
         let destination = action == .switchDisplay ? screens[(index + 1) % screens.count] : screen
 
         window.setFrame(destination.denormalize(target), within: destination.visibleFrame)
@@ -41,9 +67,11 @@ final class WindowManager {
 
     // MARK: Tidy
 
-    private func tidy() {
-        if undoLastTidy() { return }
-
+    /// ⌃⌥⌘T cycles the focused window's screen through tidy, fill, and back to where the windows
+    /// were (skipping fill when the tidy already covers the screen). Each press steps the cycle on as long as no window has moved since: an untouched
+    /// tidy becomes a fill, an untouched fill is undone. A window moved in between starts the
+    /// cycle afresh at tidy.
+    private func arrangeScreen() {
         let frontmost: AXWindow
         switch AXWindow.focused() {
         case .success(let w): frontmost = w
@@ -58,35 +86,135 @@ final class WindowManager {
         let screens = Self.screens()
         guard let index = ScreenGeometry.indexOfScreen(holding: frontFrame, in: screens) else { return }
         let screen = screens[index]
+        let screenArea = screen.visibleFrame
+
+        if let last = takeUntouched(on: screenArea) {
+            switch last.step {
+            case .tidy:
+                // Fill from where the tidy left them (and where any window that resisted its size
+                // ended up), but undo goes back to before the tidy. A tidy that already covers the
+                // screen, or one the fill wouldn't change, has no fill step: this press undoes.
+                let windows = last.windows.map(\.window)
+                let current = last.windows.map { $0.window.frame ?? $0.settled[0] }
+                if Fill.covers(current, screenArea) { return undo(last) }
+                let targets = Fill.arrange(current, in: screenArea, options: Self.fillOptions(seed: last.seed))
+                if zip(targets, current).allSatisfy({ $0.isClose(to: $1, tolerance: Self.untouchedTolerance) }) { return undo(last) }
+                place(.fill, windows: windows, from: last.windows.map(\.from),
+                      targets: targets, seed: last.seed, on: screenArea)
+            case .fill:
+                undo(last)
+            }
+            return
+        }
 
         let (found, notAllowed) = Self.visibleWindows(on: screen, screens: screens)
         guard !found.isEmpty else { return Permission.explain(refusedApps: notAllowed) }
 
         // One snapshot of the frames, already checked as sane, is what the layout and the undo use.
         let windows = found.map(\.window), frames = found.map(\.frame)
-        let targets = Tidy.layout(frames.map(screen.normalize)).map(screen.denormalize)
-        for (window, target) in zip(windows, targets) {
-            window.setFrame(target, within: screen.visibleFrame)
-        }
-        lastTidy = (0..<windows.count).map { (windows[$0], frames[$0], targets[$0]) }
+        let seed = UInt64.random(in: .min ... .max)
+        place(.tidy, windows: windows, from: frames,
+              targets: Tidy.arrange(frames, in: screenArea, options: Self.tidyOptions(seed: seed)),
+              seed: seed, on: screenArea)
         Permission.explain(refusedApps: notAllowed)
     }
 
-    /// Puts the last tidy's windows back, if none of them has moved since. Returns whether it did.
-    private func undoLastTidy() -> Bool {
-        defer { lastTidy = [] }
-        guard !lastTidy.isEmpty else { return false }
-        let untouched = lastTidy.allSatisfy { entry in
-            guard let now = entry.window.frame else { return false }
-            return now.isClose(to: entry.to, tolerance: 2)
+    /// Moves `windows` to `targets` and records it as the screen's last step, for the next press
+    /// to step on from. `from` is where each window was before the cycle began.
+    private func place(_ step: Step, windows: [AXWindow], from: [CGRect], targets: [CGRect], seed: UInt64, on screenArea: CGRect) {
+        let tidied = (0..<windows.count).map { i in
+            windows[i].setFrame(targets[i], within: screenArea)
+            return TidiedWindow(window: windows[i], from: from[i], settled: [targets[i]] + [windows[i].frame].compactMap { $0 })
         }
-        guard untouched else { return false }
+        lastTidies.removeAll { $0.screen == screenArea }
+        lastTidies.append(TidyRecord(screen: screenArea, step: step, seed: seed, windows: tidied))
+        // Some apps finish resizing a moment later: note where they settle too.
+        let elements = tidied.map(\.window.element)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self,
+                  let r = self.lastTidies.firstIndex(where: { $0.screen == screenArea && $0.step == step }),
+                  self.lastTidies[r].windows.map(\.window.element) == elements else { return }
+            for i in self.lastTidies[r].windows.indices {
+                if let frame = self.lastTidies[r].windows[i].window.frame { self.lastTidies[r].windows[i].settled.append(frame) }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.replanAroundStubbornWindows(step, screen: screenArea, windows: windows, targets: targets, seed: seed)
+        }
+    }
+
+    /// Some windows refuse the size they're given (a minimum or fixed size, or a terminal that
+    /// keeps to whole character cells), which only shows once they've been placed. A window whose
+    /// size ended up more than `stubbornTolerance` from its target is locked at the frame it
+    /// took, and, if that left a substantial gap or overlap, the others are arranged again around
+    /// it, once. Rounding by a few points never triggers this, so there's no repaint for nothing.
+    private func replanAroundStubbornWindows(_ step: Step, screen: CGRect, windows: [AXWindow], targets: [CGRect], seed: UInt64) {
+        guard let r = lastTidies.firstIndex(where: { $0.screen == screen && $0.step == step }),
+              lastTidies[r].windows.map(\.window.element) == windows.map(\.element) else { return }  // superseded
+        let actual = windows.indices.map { windows[$0].frame ?? targets[$0] }
+        let stubborn = Set(windows.indices.filter {
+            abs(actual[$0].width - targets[$0].width) > Self.stubbornTolerance
+                || abs(actual[$0].height - targets[$0].height) > Self.stubbornTolerance
+        })
+        guard !stubborn.isEmpty else { return }
+        let off = Tidy.overlapArea(actual) + (step == .fill ? Fill.uncoveredArea(actual, in: screen) : 0)
+        guard off > Self.substantialFraction * screen.width * screen.height else { return }
+
+        let replanned: [CGRect]
+        if step == .fill {
+            var options = Self.fillOptions(seed: seed)
+            options.locked = stubborn
+            replanned = Fill.arrange(actual, in: screen, options: options)
+        } else {
+            var options = Self.tidyOptions(seed: seed)
+            options.locked = stubborn
+            replanned = Tidy.arrange(actual, in: screen, options: options)
+        }
+        for i in windows.indices {
+            if !stubborn.contains(i) && !replanned[i].isClose(to: actual[i], tolerance: 2) {
+                windows[i].setFrame(replanned[i], within: screen)
+                lastTidies[r].windows[i].settled += [replanned[i]] + [windows[i].frame].compactMap { $0 }
+            }
+            lastTidies[r].windows[i].settled.append(actual[i])
+        }
+    }
+
+    private static func tidyOptions(seed: UInt64) -> Tidy.Options {
+        var options = Tidy.Options()
+        options.seed = seed
+        return options
+    }
+
+    private static func fillOptions(seed: UInt64) -> Fill.Options {
+        var options = Fill.Options()
+        options.tidy.seed = seed
+        return options
+    }
+
+    /// A window this far (in points) from the size it was asked for is refusing it.
+    private static let stubbornTolerance: CGFloat = 8
+    /// Gaps or overlap worth re-planning for: this fraction of the screen.
+    private static let substantialFraction: CGFloat = 0.01
+
+    /// Takes the last step recorded on the screen with usable area `screen`, if none of its
+    /// windows has moved since. Either way that step can't be stepped on from again.
+    private func takeUntouched(on screen: CGRect) -> TidyRecord? {
+        guard let r = lastTidies.firstIndex(where: { $0.screen == screen }) else { return nil }
+        let last = lastTidies.remove(at: r)
+        let untouched = last.windows.allSatisfy { entry in
+            guard let now = entry.window.frame else { return false }
+            return entry.settled.contains { now.isClose(to: $0, tolerance: Self.untouchedTolerance) }
+        }
+        return untouched ? last : nil
+    }
+
+    /// Puts every window of `record` back where it was before the cycle began.
+    private func undo(_ record: TidyRecord) {
         let screens = Self.screens()
-        for entry in lastTidy {
+        for entry in record.windows {
             let screen = ScreenGeometry.indexOfScreen(holding: entry.from, in: screens).map { screens[$0] }
             entry.window.setFrame(entry.from, within: screen?.visibleFrame ?? entry.from)
         }
-        return true
     }
 
     /// The frontmost movable windows (at most `Tidy.maxWindows`) mostly on `screen`, front to

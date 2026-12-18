@@ -36,10 +36,25 @@ echo "==> Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Mosaic"
-for resource in AppIcon.icns StatusTemplate.png StatusTemplate@2x.png \
-                centerTemplate.png maximizeTemplate.png nextDisplayTemplate.png \
-                moveDownTemplate.png moveLeftTemplate.png moveRightTemplate.png moveUpTemplate.png; do
+for resource in AppIcon.icns \
+                StatusTemplate.png StatusTemplate@2x.png \
+                centerTemplate.png centerTemplate@2x.png \
+                maximizeTemplate.png maximizeTemplate@2x.png \
+                nextDisplayTemplate.png nextDisplayTemplate@2x.png \
+                moveLeftTemplate.png moveLeftTemplate@2x.png \
+                moveRightTemplate.png moveRightTemplate@2x.png \
+                moveUpTemplate.png moveUpTemplate@2x.png \
+                moveDownTemplate.png moveDownTemplate@2x.png \
+                stepLeftTemplate.png stepLeftTemplate@2x.png \
+                stepRightTemplate.png stepRightTemplate@2x.png \
+                stepUpTemplate.png stepUpTemplate@2x.png \
+                stepDownTemplate.png stepDownTemplate@2x.png \
+                tidyTemplate.png tidyTemplate@2x.png; do
   cp "Packaging/Resources/$resource" "$APP/Contents/Resources/"
+done
+# The permission guide's screenshots: guide-override-*.png (macOS 27.3+), guide-accessibility-*.png.
+for shot in Packaging/Resources/Guide/guide-*.png; do
+  [[ -e "$shot" ]] && cp "$shot" "$APP/Contents/Resources/"
 done
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Packaging/Info.plist > "$APP/Contents/Info.plist"
 

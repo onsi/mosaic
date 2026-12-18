@@ -27,7 +27,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2019 Ryan Hanson, © 2026 Onsi Fakhouri. MIT License.</string>
+	<string>Copyright © 2026 Haiku Creations LLC. MIT License.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>
