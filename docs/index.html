@@ -14,7 +14,8 @@
   * { box-sizing: border-box; }
   /* The canvas is solid slate, so overscroll and fast scrolls never show white. The gradient and its dots sit on
      their own fixed, composited layer instead of background-attachment: fixed, which Safari repaints on every scroll. */
-  html { background: var(--slate-2); }
+  /* No sideways scrolling on a phone: WebKit lets the viewport pan past content that pokes out unless the root clips it. */
+  html { background: var(--slate-2); overflow-x: clip; }
   body {
     margin: 0; color: var(--ink); overflow-x: clip;
     font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
@@ -32,7 +33,7 @@
 
   /* header: icon and title side by side on a burst of rays, the tagline in a speech bubble */
   header { position: relative; text-align: center; padding: 70px 0 40px; }
-  header::before { content: ""; position: absolute; z-index: -1; inset: 0 -40vw;
+  header::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(50% - 50vw);
     background: repeating-conic-gradient(from 0deg at 50% 38%, rgba(255,225,77,.10) 0 5deg, transparent 5deg 12deg);
     -webkit-mask-image: radial-gradient(ellipse at 50% 38%, #000 25%, transparent 70%); mask-image: radial-gradient(ellipse at 50% 38%, #000 25%, transparent 70%); }
   .brand { display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap; }
@@ -162,6 +163,14 @@
   tr:nth-child(odd) td:last-child { background: #fff0cc; }
   kbd { display: inline-block; min-width: 1.6em; text-align: center; background: #fff; color: var(--black); font-weight: 800; font-style: normal; font-size: 15px;
     border: 2px solid var(--black); border-radius: 6px; padding: 1px 6px; box-shadow: 2px 2px 0 var(--black); }
+
+  @media (max-width: 640px) {
+    td { padding: 10px 10px; font-size: 15.5px; }
+    td:first-child { font-size: 14.5px; }
+    td kbd { min-width: 1.4em; font-size: 13.5px; padding: 1px 4px; }
+  }
+  /* the narrowest phones: let the keys wrap rather than push the table past the edge */
+  @media (max-width: 359px) { td:first-child { white-space: normal; } }
 
   pre { background: #0d1218; color: var(--yellow); border: 4px solid var(--black); border-radius: 8px; box-shadow: 8px 8px 0 var(--black);
     padding: 18px 20px; overflow-x: auto; font-size: 15.5px; }
