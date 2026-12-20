@@ -30,8 +30,8 @@ Every shortcut is ⌃⌥⌘ plus a key (⌃⌥⌘⇧ for the steps). Pressing on
 | ⌃⌥⌘→ | Move Right | the same, against the right edge |
 | ⌃⌥⌘↑ | Move Up | jumps to the top keeping its height; at the top: ½ → ⅓ → full → ⅔ of the height |
 | ⌃⌥⌘↓ | Move Down | the same, from the bottom |
-| ⌃⌥⌘⇧← ⌃⌥⌘⇧→ | Step Left, Step Right | one column along its grid, keeping its size (see below) |
-| ⌃⌥⌘⇧↑ ⌃⌥⌘⇧↓ | Step Up, Step Down | one third of the height, for a window ⅓ or ⅔ tall |
+| ⌃⌥⌘⇧← ⌃⌥⌘⇧→ | Step Left, Step Right | one column along its grid, keeping its size; at the edge, on to the next display (see below) |
+| ⌃⌥⌘⇧↑ ⌃⌥⌘⇧↓ | Step Up, Step Down | one third of the height, for a window ⅓ or ⅔ tall; at the edge, on to the next display |
 | ⌃⌥⌘M | Maximize | fills the screen; again restores the window |
 | ⌃⌥⌘C | Center | 80% → 60% → ⅓ of the screen both ways, centred |
 | ⌃⌥⌘Space | Switch Display | the same spot on the next display |
@@ -41,7 +41,7 @@ On a display whose usable width is 2560 points or more (a 27″ 5K or larger, or
 
 To change a shortcut, or turn one off, choose **Customize Shortcuts…** from Mosaic's menu: click a shortcut and press the new keys, or click × to turn it off. **Reset to Defaults** brings them all back.
 
-Adding ⇧ steps a window along its grid instead, to nestle windows side by side. ⌃⌥⌘⇧← and ⌃⌥⌘⇧→ move it one column, keeping its size: by a third for a window ⅓ or ⅔ wide, by a quarter for one ¼, ½ or ¾ wide. So three thirds go left, right, and then ⌃⌥⌘⇧← into the middle. ⌃⌥⌘⇧↑ and ⌃⌥⌘⇧↓ do the same by thirds of the height. Against the edge a step does nothing. A window off the grid (any size or spot you dragged it to) first snaps to the nearest grid width and column, keeping its rows, and the next press steps it; quarter widths are among the choices only on a display 2560 points or more wide, and vertically the choice is ⅓ or ⅔.
+Adding ⇧ steps a window along its grid instead, to nestle windows side by side. ⌃⌥⌘⇧← and ⌃⌥⌘⇧→ move it one column, keeping its size: by a third for a window ⅓ or ⅔ wide, by a quarter for one ¼, ½ or ¾ wide. So three thirds go left, right, and then ⌃⌥⌘⇧← into the middle. ⌃⌥⌘⇧↑ and ⌃⌥⌘⇧↓ do the same by thirds of the height. Against a display's edge a step carries the window into the display beside it, at the near edge, keeping its size and its place along that edge (and snapping to that display's grid when its width isn't on it, as a ¼-wide window does on a display without quarters); it does nothing only when no display lies that way. A window off the grid (any size or spot you dragged it to) first snaps to the nearest grid width and column, keeping its rows, and the next press steps it; quarter widths are among the choices only on a display 2560 points or more wide, and vertically the choice is ⅓ or ⅔.
 
 On a portrait display the two axes swap: ⌃⌥⌘↑ and ⌃⌥⌘↓ cycle full-width heights the way ←/→ cycle widths (with quarters when the display is 2560 points or more tall), ⌃⌥⌘← and ⌃⌥⌘→ behave as ↑/↓ do on a landscape one, and the steps swap with them.
 

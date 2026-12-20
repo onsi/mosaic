@@ -199,6 +199,102 @@ private func expectRects(_ actual: [CGRect], _ expected: [CGRect], sourceLocatio
     }
 }
 
+@Suite struct SteppingOntoAnotherDisplay {
+    private func against(_ rect: CGRect, _ action: WindowAction, width: CGFloat = 1440, height: CGFloat = 900) -> Bool {
+        Layout.isAgainstEdge(rect, for: action, screenWidth: width, screenHeight: height)
+    }
+
+    private func entering(_ rect: CGRect, _ action: WindowAction, width: CGFloat = 2560, height: CGFloat = 1440) -> CGRect {
+        Layout.entering(rect, toward: action, screenWidth: width, screenHeight: height)
+    }
+
+    @Test func aStepIsAgainstTheEdgeOnlyWhenOnTheGridAndTouchingIt() {
+        #expect(against(r(0, 0, 1/3, 1), .stepLeft))
+        #expect(against(r(2/3, 0, 1/3, 1), .stepRight))
+        #expect(against(r(1/4, 0, 1/4, 2/3), .stepUp))
+        #expect(against(r(0, 1/3, 1/2, 2/3), .stepDown))
+        #expect(!against(r(1/3, 0, 1/3, 1), .stepLeft))
+        #expect(!against(r(1/3, 0, 1/3, 1), .stepRight))
+        #expect(!against(r(0, 0, 1/3, 1), .stepRight))
+        #expect(!against(r(0, 1/3, 1/2, 1/3), .stepDown))
+    }
+
+    @Test func anOffGridWindowAtTheEdgeSnapsFirst() {
+        #expect(!against(r(0, 0, 0.4, 1), .stepLeft))
+        #expect(!against(r(0, 0, 1, 1), .stepLeft))
+        #expect(!against(r(0, 0, 1/3, 0.45), .stepUp))
+    }
+
+    @Test func otherActionsAreNeverAgainstAnEdge() {
+        for action in WindowAction.allCases where ![.stepLeft, .stepRight, .stepUp, .stepDown].contains(action) {
+            #expect(!against(r(0, 0, 1/3, 1), action), "\(action)")
+        }
+    }
+
+    @Test func portraitScreensStepAcrossTheirWidthByThirdsOnly() {
+        #expect(against(r(2/3, 0, 1/3, 1/3), .stepRight, width: 1080, height: 1920))
+        #expect(!against(r(0, 0, 1/3, 1/3), .stepRight, width: 1080, height: 1920))
+        // ¼ wide is on the landscape grid but not the portrait one, so it snaps first.
+        #expect(against(r(3/4, 0, 1/4, 1), .stepRight))
+        #expect(!against(r(3/4, 0, 1/4, 1), .stepRight, width: 1080, height: 1920))
+    }
+
+    @Test func enteringRightLandsAtTheLeftEdgeKeepingSizeAndRows() {
+        expectRects([entering(r(2/3, 1/3, 1/3, 2/3), .stepRight)], [r(0, 1/3, 1/3, 2/3)])
+        expectRects([entering(r(1/2, 0, 1/2, 1), .stepRight)], [r(0, 0, 1/2, 1)])
+    }
+
+    @Test func enteringLeftLandsAtTheRightEdge() {
+        expectRects([entering(r(0, 0, 1/2, 1/3), .stepLeft)], [r(1/2, 0, 1/2, 1/3)])
+        expectRects([entering(r(0, 1/3, 2/3, 2/3), .stepLeft)], [r(1/3, 1/3, 2/3, 2/3)])
+    }
+
+    @Test func enteringDownLandsAtTheTopKeepingSizeAndColumns() {
+        expectRects([entering(r(1/4, 2/3, 1/2, 1/3), .stepDown)], [r(1/4, 0, 1/2, 1/3)])
+        expectRects([entering(r(0, 1/3, 1/4, 2/3), .stepDown)], [r(0, 0, 1/4, 2/3)])
+    }
+
+    @Test func enteringUpLandsAtTheBottom() {
+        expectRects([entering(r(1/4, 0, 1/2, 2/3), .stepUp)], [r(1/4, 1/3, 1/2, 2/3)])
+        expectRects([entering(r(0, 0, 1, 1/3), .stepUp)], [r(0, 2/3, 1, 1/3)])
+    }
+
+    @Test func aQuarterWideWindowBecomesAThirdOnADisplayWithoutQuarters() {
+        expectRects([entering(r(3/4, 0, 1/4, 1), .stepRight, width: 1440, height: 900)], [r(0, 0, 1/3, 1)])
+        expectRects([entering(r(0, 1/4, 1/4, 1/2), .stepLeft, width: 1440, height: 900)], [r(2/3, 1/4, 1/3, 1/2)])
+    }
+
+    @Test func aQuarterWideWindowStaysAQuarterOnAWideDisplay() {
+        expectRects([entering(r(3/4, 0, 1/4, 1), .stepRight, width: 2560, height: 1440)], [r(0, 0, 1/4, 1)])
+        expectRects([entering(r(0, 0, 3/4, 1), .stepLeft, width: 2560, height: 1440)], [r(1/4, 0, 3/4, 1)])
+    }
+
+    @Test func aThreeQuarterWindowBecomesTwoThirdsWithoutQuarters() {
+        expectRects([entering(r(1/4, 0, 3/4, 1), .stepRight, width: 1440, height: 900)], [r(0, 0, 2/3, 1)])
+    }
+
+    @Test func aHeightOffTheRowGridSnapsToAThird() {
+        expectRects([entering(r(0, 1/2, 1, 1/2), .stepDown)], [r(0, 0, 1, 1/3)])
+    }
+
+    @Test func horizontalTravelOntoAPortraitDisplayUsesThirdsOnly() {
+        expectRects([entering(r(3/4, 1/4, 1/4, 1/2), .stepRight, width: 1080, height: 1920)], [r(0, 1/4, 1/3, 1/2)])
+        // ½ isn't a third: it snaps to the smaller.
+        expectRects([entering(r(0, 0, 1/2, 1), .stepLeft, width: 1080, height: 1920)], [r(2/3, 0, 1/3, 1)])
+    }
+
+    @Test func verticalTravelOntoAPortraitDisplayUsesTheLongAxisGrid() {
+        // ¼ tall stays ¼ on a display 2560 points tall or more, and becomes ⅓ on a shorter one.
+        expectRects([entering(r(0, 3/4, 1, 1/4), .stepDown, width: 1440, height: 2800)], [r(0, 0, 1, 1/4)])
+        expectRects([entering(r(0, 3/4, 1, 1/4), .stepDown, width: 1080, height: 1920)], [r(0, 0, 1, 1/3)])
+        expectRects([entering(r(1/3, 0, 1/3, 1/3), .stepUp, width: 1080, height: 1920)], [r(1/3, 2/3, 1/3, 1/3)])
+    }
+
+    @Test func otherActionsLeaveTheRectAlone() {
+        #expect(entering(r(0.1, 0.2, 0.3, 0.4), .moveRight) == r(0.1, 0.2, 0.3, 0.4))
+    }
+}
+
 @Suite struct Screens {
     // Primary 1440×900 with a 25pt menu bar; a second 2560×1440 screen to its right, top-aligned.
     let primary = ScreenGeometry.fromAppKit(visibleFrame: r(0, 0, 1440, 875), primaryScreenHeight: 900)

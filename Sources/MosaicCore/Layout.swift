@@ -150,6 +150,48 @@ public enum Layout {
         }
     }
 
+    /// Whether `action`, a step, finds `current` on its grid and already touching the edge it
+    /// steps toward, so that `target` leaves it where it is. A window off the grid is not: it
+    /// snaps first.
+    public static func isAgainstEdge(
+        _ current: CGRect, for action: WindowAction, screenWidth: CGFloat, screenHeight: CGFloat
+    ) -> Bool {
+        switch action {
+        case .stepLeft, .stepRight, .stepUp, .stepDown:
+            target(for: action, current: current, screenWidth: screenWidth, screenHeight: screenHeight) == current
+        default:
+            false
+        }
+    }
+
+    /// Where a window now at `current` lands when `action`, a step, carries it onto a display whose
+    /// usable area is `screenWidth` by `screenHeight` points: against the edge it enters by, keeping
+    /// its size and its place across the other axis. Its size along the step snaps to that display's
+    /// grid when it isn't on it (a ¼-wide window onto a display without quarters becomes ⅓).
+    public static func entering(
+        _ current: CGRect, toward action: WindowAction, screenWidth: CGFloat, screenHeight: CGFloat
+    ) -> CGRect {
+        if screenHeight > screenWidth, let swapped = action.transposed {
+            return entering(current.transposed, toward: swapped,
+                            screenWidth: screenHeight, screenHeight: screenWidth).transposed
+        }
+        switch action {
+        case .stepLeft, .stepRight:
+            return enter(current, atFarSide: action == .stepLeft, grids: columnGrids,
+                         snapQuarters: screenWidth >= quarterWidthThreshold)
+        case .stepUp, .stepDown:
+            return enter(current.transposed, atFarSide: action == .stepUp, grids: rowGrids, snapQuarters: false).transposed
+        default:
+            return current
+        }
+    }
+
+    /// `current` snapped to a grid width, pinned to the left edge, or the right with `atFarSide`.
+    private static func enter(_ current: CGRect, atFarSide: Bool, grids: [Grid], snapQuarters: Bool) -> CGRect {
+        let snapped = snapToGrid(current, grids: grids, quarters: snapQuarters)
+        return CGRect(x: atFarSide ? 1 - snapped.width : 0, y: snapped.minY, width: snapped.width, height: snapped.height)
+    }
+
     /// A grid a window can step along: the column (or row) it steps by, and the sizes that sit on it.
     typealias Grid = (column: CGFloat, widths: [CGFloat])
 

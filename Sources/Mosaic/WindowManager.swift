@@ -59,9 +59,15 @@ final class WindowManager {
         let current = screen.normalize(frame)
         let key = WindowKey(element: window.element)
 
-        let target = Layout.target(for: action, current: current, previous: previousRects[key],
+        var target = Layout.target(for: action, current: current, previous: previousRects[key],
                                    screenWidth: screen.visibleFrame.width, screenHeight: screen.visibleFrame.height)
-        let destination = action == .switchDisplay ? screens[(index + 1) % screens.count] : screen
+        var destination = action == .switchDisplay ? screens[(index + 1) % screens.count] : screen
+        if Layout.isAgainstEdge(current, for: action, screenWidth: screen.visibleFrame.width, screenHeight: screen.visibleFrame.height),
+           let beside = ScreenGeometry.indexOfScreen(beside: index, toward: action, window: frame, in: screens) {
+            destination = screens[beside]
+            target = Layout.entering(current, toward: action, screenWidth: destination.visibleFrame.width,
+                                     screenHeight: destination.visibleFrame.height)
+        }
 
         window.setFrame(destination.denormalize(target), within: destination.visibleFrame)
         previousRects[key] = current
@@ -292,11 +298,11 @@ final class WindowManager {
 
     // MARK: Screens
 
-    /// Every screen's usable area in Accessibility coordinates, in NSScreen order.
+    /// Every screen's usable area and full frame in Accessibility coordinates, in NSScreen order.
     static func screens() -> [ScreenGeometry] {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         return NSScreen.screens.map {
-            ScreenGeometry.fromAppKit(visibleFrame: $0.visibleFrame, primaryScreenHeight: primaryHeight)
+            ScreenGeometry.fromAppKit(visibleFrame: $0.visibleFrame, frame: $0.frame, primaryScreenHeight: primaryHeight)
         }
     }
 }
