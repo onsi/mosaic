@@ -114,8 +114,17 @@ struct AXWindow {
 
     /// Moves and resizes the window. The order matters: growing a window in place before moving
     /// it can push it off the screen edge, where the app clamps it, so when the new size would
-    /// overflow from the current origin we move first.
-    func setFrame(_ target: CGRect, within screen: CGRect) {
+    /// overflow from the current origin we move first. Onto another display (`crossingDisplays`)
+    /// the app clamps to the display the window is on, so it is sized, moved, then sized again: the
+    /// first size keeps a shrinking window inside the new display, the second lets a growing one
+    /// reach its size now that it is no longer clamped to the old display.
+    func setFrame(_ target: CGRect, within screen: CGRect, crossingDisplays: Bool = false) {
+        if crossingDisplays {
+            set(kAXSizeAttribute, target.size, .cgSize)
+            set(kAXPositionAttribute, target.origin, .cgPoint)
+            set(kAXSizeAttribute, target.size, .cgSize)
+            return
+        }
         let current = frame ?? target
         let overflows = current.minX + target.width > screen.maxX || current.minY + target.height > screen.maxY
         if overflows {

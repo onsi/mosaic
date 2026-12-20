@@ -150,6 +150,25 @@ public enum Layout {
         }
     }
 
+    /// Where `action` puts the window at `frame` (Accessibility coordinates), which sits on
+    /// `screens[screenIndex]` at the normalized rect `current`: the screen it ends on and its
+    /// normalized rect there. A step the screen's edge stops goes on to the screen beside it,
+    /// sized for that screen; Switch Display goes to the next screen; anything else stays.
+    public static func placement(
+        for action: WindowAction, window frame: CGRect, current: CGRect, previous: CGRect?,
+        screenIndex: Int, screens: [ScreenGeometry]
+    ) -> (screen: Int, rect: CGRect) {
+        let size = screens[screenIndex].visibleFrame.size
+        if isAgainstEdge(current, for: action, screenWidth: size.width, screenHeight: size.height),
+           let beside = ScreenGeometry.indexOfScreen(beside: screenIndex, toward: action, window: frame, in: screens) {
+            let entered = screens[beside].visibleFrame.size
+            return (beside, entering(current, toward: action, screenWidth: entered.width, screenHeight: entered.height))
+        }
+        let rect = target(for: action, current: current, previous: previous,
+                          screenWidth: size.width, screenHeight: size.height)
+        return (action == .switchDisplay ? (screenIndex + 1) % screens.count : screenIndex, rect)
+    }
+
     /// Whether `action`, a step, finds `current` on its grid and already touching the edge it
     /// steps toward, so that `target` leaves it where it is. A window off the grid is not: it
     /// snaps first.

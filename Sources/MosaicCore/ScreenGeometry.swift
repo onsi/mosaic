@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// A screen's usable area in Accessibility coordinates: origin at the top-left of the
+/// A screen's usable area and full frame in Accessibility coordinates: origin at the top-left of the
 /// primary display, y growing downward. (AppKit's NSScreen frames grow upward from the
 /// bottom-left; `ScreenGeometry.fromAppKit` converts.)
 public struct ScreenGeometry: Equatable, Sendable {
@@ -9,15 +9,15 @@ public struct ScreenGeometry: Equatable, Sendable {
     /// when the Dock or the menu bar trims an edge.
     public var frame: CGRect
 
-    public init(visibleFrame: CGRect, frame: CGRect? = nil) {
+    public init(visibleFrame: CGRect, frame: CGRect) {
         self.visibleFrame = visibleFrame
-        self.frame = frame ?? visibleFrame
+        self.frame = frame
     }
 
     /// Converts an AppKit `visibleFrame` and full `frame` (bottom-left origin) given the primary screen's height.
-    public static func fromAppKit(visibleFrame f: CGRect, frame: CGRect? = nil, primaryScreenHeight: CGFloat) -> ScreenGeometry {
+    public static func fromAppKit(visibleFrame f: CGRect, frame: CGRect, primaryScreenHeight: CGFloat) -> ScreenGeometry {
         func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: primaryScreenHeight - r.maxY, width: r.width, height: r.height) }
-        return ScreenGeometry(visibleFrame: flip(f), frame: flip(frame ?? f))
+        return ScreenGeometry(visibleFrame: flip(f), frame: flip(frame))
     }
 
     /// A window frame (Accessibility coordinates) as a fraction of this screen's usable area.

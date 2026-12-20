@@ -59,17 +59,12 @@ final class WindowManager {
         let current = screen.normalize(frame)
         let key = WindowKey(element: window.element)
 
-        var target = Layout.target(for: action, current: current, previous: previousRects[key],
-                                   screenWidth: screen.visibleFrame.width, screenHeight: screen.visibleFrame.height)
-        var destination = action == .switchDisplay ? screens[(index + 1) % screens.count] : screen
-        if Layout.isAgainstEdge(current, for: action, screenWidth: screen.visibleFrame.width, screenHeight: screen.visibleFrame.height),
-           let beside = ScreenGeometry.indexOfScreen(beside: index, toward: action, window: frame, in: screens) {
-            destination = screens[beside]
-            target = Layout.entering(current, toward: action, screenWidth: destination.visibleFrame.width,
-                                     screenHeight: destination.visibleFrame.height)
-        }
+        let placed = Layout.placement(for: action, window: frame, current: current, previous: previousRects[key],
+                                      screenIndex: index, screens: screens)
+        let destination = screens[placed.screen]
 
-        window.setFrame(destination.denormalize(target), within: destination.visibleFrame)
+        window.setFrame(destination.denormalize(placed.rect), within: destination.visibleFrame,
+                        crossingDisplays: placed.screen != index)
         previousRects[key] = current
     }
 

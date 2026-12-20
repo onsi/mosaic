@@ -297,8 +297,8 @@ private func expectRects(_ actual: [CGRect], _ expected: [CGRect], sourceLocatio
 
 @Suite struct Screens {
     // Primary 1440×900 with a 25pt menu bar; a second 2560×1440 screen to its right, top-aligned.
-    let primary = ScreenGeometry.fromAppKit(visibleFrame: r(0, 0, 1440, 875), primaryScreenHeight: 900)
-    let external = ScreenGeometry.fromAppKit(visibleFrame: r(1440, -540, 2560, 1415), primaryScreenHeight: 900)
+    let primary = ScreenGeometry.fromAppKit(visibleFrame: r(0, 0, 1440, 875), frame: r(0, 0, 1440, 900), primaryScreenHeight: 900)
+    let external = ScreenGeometry.fromAppKit(visibleFrame: r(1440, -540, 2560, 1415), frame: r(1440, -540, 2560, 1440), primaryScreenHeight: 900)
 
     @Test func appKitFramesFlipToTopLeftOrigin() {
         #expect(primary.visibleFrame == r(0, 25, 1440, 875))

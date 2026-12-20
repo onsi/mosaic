@@ -11,11 +11,6 @@ private func display(_ frame: CGRect, visible: CGRect? = nil) -> ScreenGeometry 
 }
 
 @Suite struct ScreenFrames {
-    @Test func theFrameDefaultsToTheVisibleFrame() {
-        let screen = ScreenGeometry(visibleFrame: r(0, 25, 1440, 875))
-        #expect(screen.frame == r(0, 25, 1440, 875))
-    }
-
     @Test func appKitFullFramesFlipToTopLeftOrigin() {
         // A 1440×900 primary with a menu bar and a Dock, and a 2560×1440 screen to its right, top-aligned.
         let primary = ScreenGeometry.fromAppKit(
